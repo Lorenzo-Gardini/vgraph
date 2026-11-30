@@ -33,7 +33,9 @@ async def parse_json(path: Path) -> Table:
 vgraph serve examples/flows --graphs examples/graphs
 ```
 
-The target is a module, a package or a directory (imported recursively). The server
+The target is a module, a package or a directory (imported recursively). Point a
+directory target at the folder holding your flows, not the project root: every `.py`
+under it is imported (hidden folders and `site-packages` excepted). The server
 binds to `127.0.0.1` only and opens your browser; use `--port` to change the port
 (default 8765) and `--no-browser` to skip opening it. Drag functions from the palette,
 connect them, save, then press Run. See [UI](ui.md).

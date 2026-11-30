@@ -14,7 +14,7 @@ from typing import Any
 from uuid import UUID
 
 from vgraph.engine import Execution, RunStatus
-from vgraph.registry import ImportIssue, discover
+from vgraph.registry import ImportIssue, discover, is_user_code
 
 
 @dataclass
@@ -70,7 +70,9 @@ class AppState:
             return {
                 m
                 for m, mod in sys.modules.items()
-                if (f := getattr(mod, "__file__", None)) and Path(f).resolve().is_relative_to(root)
+                if (f := getattr(mod, "__file__", None))
+                and (p := Path(f).resolve()).is_relative_to(root)
+                and is_user_code(p.relative_to(root))
             }
         mods = {str(self.target), *(s.fn.__module__ for s in self.registry.functions.values())}
         return {m for m in sys.modules if any(m == r or m.startswith(r + ".") for r in mods)}

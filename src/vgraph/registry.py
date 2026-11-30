@@ -140,6 +140,11 @@ def _collect(mod: Any, reg: Registry) -> None:
             reg.functions[spec.ref] = spec
 
 
+def is_user_code(rel: Path) -> bool:
+    """False for a path (relative to a directory target) in a cache, hidden dir or venv."""
+    return not any(p.startswith(("__pycache__", ".")) or p == "site-packages" for p in rel.parts)
+
+
 def discover(target: str | Path) -> Registry:
     """Import a module/package name or a directory and register its functions."""
     reg = Registry()
@@ -153,7 +158,7 @@ def discover(target: str | Path) -> Registry:
         names = []
         for py in sorted(path.resolve().rglob("*.py")):
             rel = py.relative_to(path.resolve()).with_suffix("")
-            if any(part.startswith(("__pycache__", ".")) for part in rel.parts):
+            if not is_user_code(rel):
                 continue
             parts = rel.parts[:-1] if rel.name == "__init__" else rel.parts
             if parts:

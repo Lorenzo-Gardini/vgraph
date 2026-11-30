@@ -188,8 +188,10 @@ nodes:
   slow_b: {fn: slow_b, next: [anode]}
   anode: {fn: anode}
 """
+    cg, issues = compile_yaml(text, src, slow_a, slow_b, anode)
+    assert cg is not None, issues
     t0 = time.perf_counter()
-    result = await run(compile_yaml, text, src, slow_a, slow_b, anode, path="p")
+    result = await execute(cg, {"path": "p"})
     assert time.perf_counter() - t0 < 0.35
     assert result.outputs == {"anode": {"anode": 3}}
 
@@ -294,6 +296,69 @@ async def test_branch_returning_wrong_type(compile_yaml):
     assert result.status == "failed"
 
 
+@node
+def report(merge: str, n_rows: int) -> str:
+    return f"{merge} ({n_rows})"
+
+
+async def test_exception_from_non_predecessor_is_not_passed(compile_yaml):
+    text = """
+vgraph: 1
+nodes:
+  parse_csv: {fn: parse_csv, next: [merge]}
+  merge: {fn: merge, next: [report]}
+  report: {fn: report}
+"""
+    result = await run(compile_yaml, text, parse_csv, merge, report, path="bad.csv")
+    assert by_reason(result, "merge") == [(Status.OK, None)]
+    assert by_reason(result, "report") == [(Status.SKIPPED, "upstream failed: parse_csv")]
+    assert result.status == "failed"
+
+
+@node
+def a() -> int:
+    return 1
+
+
+@node
+def gate(n_rows: int) -> int:
+    return n_rows
+
+
+@node
+def x(a: int, gate: int) -> int:
+    return a + gate
+
+
+async def test_missing_input_skips(compile_yaml):
+    text = """
+vgraph: 1
+nodes:
+  parse_csv: {fn: parse_csv, next: [gate]}
+  gate: {fn: gate, next: [x]}
+  a: {fn: a, next: [x]}
+  x: {fn: x}
+"""
+    result = await run(compile_yaml, text, parse_csv, gate, a, x, path="bad.csv")
+    assert by_reason(result, "gate") == [(Status.SKIPPED, "upstream failed: parse_csv")]
+    assert by_reason(result, "x") == [(Status.SKIPPED, "missing input: gate")]
+    assert result.status == "failed"
+
+
+@node
+def bad_shape() -> Parsed:
+    return None  # type: ignore[return-value]
+
+
+async def test_bad_return_shape_fails_node(compile_yaml):
+    result = await run(compile_yaml, "vgraph: 1\nnodes:\n  bad_shape: {fn: bad_shape}\n", bad_shape)
+    ex = result.executions["bad_shape"][0]
+    assert ex.status == Status.FAILED
+    assert isinstance(ex.error, AttributeError)
+    assert ex.traceback and "AttributeError" in ex.traceback
+    assert result.status == "failed"
+
+
 # --- loops ---------------------------------------------------------------------------------
 
 
@@ -313,22 +378,40 @@ async def test_retry_loop(compile_yaml):
     def done(download: str) -> str:
         return download
 
+    @node
+    def audit(download: str) -> None:
+        time.sleep(0.05)  # still in flight when check takes the back edge
+
     text = """
 vgraph: 1
 nodes:
-  download: {fn: download, next: [check]}
+  download: {fn: download, next: [check, audit]}
   check: {fn: check, next: {RETRY: download, OK: done}}
+  audit: {fn: audit}
   done: {fn: done}
 """
-    cg, issues = compile_yaml(text, download, check, done)
+    cg, issues = compile_yaml(text, download, check, audit, done)
     assert cg is not None, issues
     events = []
-    result = await execute(cg, {"url": "u"}, on_event=events.append)
+    result = await execute(
+        cg,
+        {"url": "u"},
+        on_event=lambda e: events.append(
+            (e.execution.node, e.execution.number) if isinstance(e, NodeEvent) else e
+        ),
+    )
     assert [e.number for e in result.executions["download"]] == [1, 2, 3]
-    passes = [e for e in events if isinstance(e, PassEvent)]
-    assert passes == [PassEvent(result.run_id, "download", ("download", "check", "done"))] * 2
+    reset = ("download", "check", "audit", "done")
+    passes = [i for i, e in enumerate(events) if isinstance(e, PassEvent)]
+    assert [events[i] for i in passes] == [PassEvent(result.run_id, "download", reset)] * 2
+    for i in passes:  # the UI clears these nodes on PassEvent: nothing from the old pass after it
+        last = {}
+        for e in events[:i]:
+            if isinstance(e, tuple):
+                last[e[0]] = e[1]
+        assert all(e[1] > last[e[0]] for e in events[i:] if isinstance(e, tuple) and e[0] in last)
     assert [e.status for e in result.executions["done"]] == [Status.OK]
-    assert result.outputs == {"done": {"done": "data3"}}
+    assert result.outputs == {"done": {"done": "data3"}, "audit": {}}
     assert result.status == "ok"
 
 
@@ -382,10 +465,12 @@ async def test_stop(compile_yaml):
     cg, _ = compile_yaml(text, src, slow_a, after)
     assert cg is not None
     stop = asyncio.Event()
-    task = asyncio.create_task(execute(cg, {"path": "p"}, stop=stop))
-    await asyncio.sleep(0.05)
-    stop.set()
-    result = await task
+
+    def on_event(e):
+        if isinstance(e, NodeEvent) and e.execution.node == "slow_a":
+            stop.set()
+
+    result = await execute(cg, {"path": "p"}, on_event=on_event, stop=stop)
     assert by_reason(result, "slow_a") == [(Status.OK, None)]
     assert by_reason(result, "after") == [(Status.SKIPPED, "stopped by user")]
     assert result.status == RunStatus.STOPPED

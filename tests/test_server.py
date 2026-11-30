@@ -7,7 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 
 import vgraph
 from vgraph.engine import Execution, Status
@@ -16,6 +18,8 @@ from vgraph.server.views import execution_view, safe_repr
 
 ROOT = Path(__file__).resolve().parent.parent
 RETRY = (ROOT / "examples/graphs/retry.yaml").read_text()
+LOCAL = "http://127.0.0.1"  # the default "testserver" host is refused
+WS = "ws://127.0.0.1/api/events"  # websocket_connect ignores base_url
 
 
 @pytest.fixture
@@ -28,7 +32,7 @@ def graphs(tmp_path):
 
 @pytest.fixture
 def client(graphs):
-    with TestClient(create_app(ROOT / "examples/flows", graphs)) as c:
+    with TestClient(create_app(ROOT / "examples/flows", graphs), base_url=LOCAL) as c:
         mod = sys.modules["flows.retry"]
         old, mod.DELAY = mod.DELAY, 0
         yield c
@@ -85,6 +89,50 @@ def test_functions_and_graph_crud(client, graphs):
     assert client.post("/api/validate", json=got["graph"]).json()["issues"] == []
 
 
+def test_foreign_host_rejected(client):
+    assert client.get("/api/graphs", headers={"host": "evil.example"}).status_code == 400
+    assert client.get("/api/graphs", headers={"host": "localhost:5173"}).status_code == 200
+
+
+EMPTY = {"vgraph": 1, "nodes": {}}
+
+
+@pytest.mark.parametrize(
+    "origin", ["https://evil.example", "http://127.0.0.1.evil.example", "null"]
+)
+def test_foreign_origin_cannot_write(client, graphs, origin):
+    h = {"origin": origin}
+    assert client.put("/api/graphs/x", json=EMPTY, headers=h).status_code == 403
+    assert client.post("/api/graphs/retry/runs", json={"inputs": ""}, headers=h).status_code == 403
+    assert client.delete("/api/graphs/retry", headers=h).status_code == 403
+    assert not (graphs / "x.yaml").exists() and (graphs / "retry.yaml").exists()
+
+
+@pytest.mark.parametrize("origin", ["http://127.0.0.1:8765", "http://localhost:5173", None])
+def test_local_or_missing_origin_can_write(client, origin):
+    h = {"origin": origin} if origin else {}
+    assert client.put("/api/graphs/x", json=EMPTY, headers=h).status_code == 200
+
+
+def test_ws_rejects_foreign_origin_and_host(client):
+    evil = {"origin": "https://evil.example"}
+    with pytest.raises(WebSocketDisconnect) as e, client.websocket_connect(WS, headers=evil):
+        pass
+    assert e.value.code == 1008  # uvicorn answers a close before accept with HTTP 403
+    with (
+        pytest.raises(WebSocketDenialResponse) as denied,
+        client.websocket_connect("ws://evil.example/api/events"),
+    ):
+        pass
+    assert denied.value.status_code == 400
+
+
+def test_ws_accepts_local_origin(client):
+    with client.websocket_connect(WS, headers={"origin": "http://localhost:5173"}) as ws:
+        client.put("/api/graphs/x", json=EMPTY)
+        assert recv(ws) == {"type": "graph_changed", "name": "x"}
+
+
 def test_put_invalid_graph_saves_and_reports(client, graphs):
     bad = {"vgraph": 1, "nodes": {"a": {"fn": "flows.retry:missing"}}}
     out = client.put("/api/graphs/bad", json=bad).json()
@@ -108,7 +156,7 @@ def test_run_validation_errors(client, graphs):
 
 
 def test_run_events_and_snapshot(client):
-    with client.websocket_connect("/api/events") as ws:
+    with client.websocket_connect(WS) as ws:
         r = client.post("/api/graphs/retry/runs", json={"inputs": ""})
         assert r.status_code == 201
         run_id = r.json()["run_id"]
@@ -142,7 +190,10 @@ GATED_YAML = "vgraph: 1\nnodes:\n  a: {fn: 'gp.m:a', next: [b]}\n  b: {fn: 'gp.m
 def test_stop_run(graphs, make_pkg, gate):
     pkg = make_pkg("gp", {"m.py": GATED.format("x")})
     (graphs / "g.yaml").write_text(GATED_YAML)
-    with TestClient(create_app(pkg, graphs)) as c, c.websocket_connect("/api/events") as ws:
+    with (
+        TestClient(create_app(pkg, graphs), base_url=LOCAL) as c,
+        c.websocket_connect(WS) as ws,
+    ):
         run_id = c.post("/api/graphs/g/runs", json={"inputs": ""}).json()["run_id"]
         wait_node(ws)  # a is running, blocked on the gate
         assert c.post(f"/api/runs/{run_id}/stop").status_code == 202
@@ -154,7 +205,10 @@ def test_stop_run(graphs, make_pkg, gate):
 def test_reload_mid_run_keeps_old_code(graphs, make_pkg, gate):
     pkg = make_pkg("gp", {"m.py": GATED.format("old")})
     (graphs / "g.yaml").write_text(GATED_YAML)
-    with TestClient(create_app(pkg, graphs)) as c, c.websocket_connect("/api/events") as ws:
+    with (
+        TestClient(create_app(pkg, graphs), base_url=LOCAL) as c,
+        c.websocket_connect(WS) as ws,
+    ):
         run_id = c.post("/api/graphs/g/runs", json={"inputs": ""}).json()["run_id"]
         wait_node(ws)  # a running; b has not started yet
         (pkg / "m.py").write_text(GATED.format("newer"))
@@ -171,7 +225,7 @@ def test_reload_ignores_stale_bytecode(graphs, make_pkg):
     pkg = make_pkg(
         "sp", {"m.py": "from vgraph import node\n\n@node\ndef f() -> str:\n    return 'aa'\n"}
     )
-    with TestClient(create_app(pkg, graphs)) as c:
+    with TestClient(create_app(pkg, graphs), base_url=LOCAL) as c:
         st = (pkg / "m.py").stat()
         (pkg / "m.py").write_text((pkg / "m.py").read_text().replace("aa", "bb"))
         os.utime(pkg / "m.py", ns=(st.st_atime_ns, st.st_mtime_ns))  # same size, same mtime
@@ -192,7 +246,7 @@ def test_reload_picks_up_helper_modules(graphs, make_pkg):
         },
         package=False,
     )
-    with TestClient(create_app(d, graphs)) as c:
+    with TestClient(create_app(d, graphs), base_url=LOCAL) as c:
         (d / "helpers.py").write_text("def val():\n    return 'two!'\n")
         reload(c)
         assert c.app.state.vgraph.registry.functions["steps:f"].fn() == "two!"  # type: ignore[attr-defined]
@@ -202,7 +256,7 @@ def test_reload_with_errors_keeps_functions(graphs, make_pkg):
     pkg = make_pkg(
         "bp", {"m.py": "from vgraph import node\n\n@node\ndef f() -> int:\n    return 1\n"}
     )
-    with TestClient(create_app(pkg, graphs)) as c:
+    with TestClient(create_app(pkg, graphs), base_url=LOCAL) as c:
         (pkg / "m.py").write_text("raise RuntimeError('oops')\n")
         reload(c)
         out = c.get("/api/functions").json()
@@ -215,7 +269,7 @@ def test_crashed_run_is_marked_failed(client, monkeypatch):
         raise RuntimeError("engine bug")
 
     monkeypatch.setattr("vgraph.server.app.execute", boom)
-    with client.websocket_connect("/api/events") as ws:
+    with client.websocket_connect(WS) as ws:
         run_id = client.post("/api/graphs/retry/runs", json={"inputs": ""}).json()["run_id"]
         assert wait_run(ws, run_id)["status"] == "failed"
     assert client.get(f"/api/runs/{run_id}").json()["status"] == "failed"

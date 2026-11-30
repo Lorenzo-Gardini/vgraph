@@ -5,15 +5,17 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -27,6 +29,7 @@ from vgraph.server.watch import watch
 
 _NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 _SHUTDOWN_GRACE = 5.0
+_LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 
 
 class RunRequest(BaseModel):
@@ -39,6 +42,11 @@ def _check(g: GraphFile, state: AppState) -> tuple[CompiledGraph | None, dict[st
         "issues": [issue_view(i) for i in issues],
         "skeleton": input_skeleton(cg) if cg else "",
     }
+
+
+def _foreign_origin(origin: str | None) -> bool:
+    """A page from another site (any port of a local host is ours: the Vite dev server)."""
+    return origin is not None and urlsplit(origin).hostname not in _LOCAL_HOSTS
 
 
 def _record_view(r: RunRecord) -> dict[str, Any]:
@@ -69,6 +77,16 @@ def create_app(target: str | Path, graphs_dir: Path) -> FastAPI:
 
     app = FastAPI(title="vgraph", lifespan=lifespan)
     app.state.vgraph = state
+    # DNS rebinding: a foreign page reaching us by IP still sends its own Host
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=_LOCAL_HOSTS)
+
+    @app.middleware("http")
+    async def same_origin_writes(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if request.method not in ("GET", "HEAD") and _foreign_origin(request.headers.get("origin")):
+            return PlainTextResponse("cross-origin request refused", status_code=403)
+        return await call_next(request)
 
     def graph_path(name: str) -> Path:
         if not _NAME.fullmatch(name):
@@ -201,6 +219,9 @@ def create_app(target: str | Path, graphs_dir: Path) -> FastAPI:
 
     @app.websocket("/api/events")
     async def events(ws: WebSocket) -> None:
+        if _foreign_origin(ws.headers.get("origin")):
+            await ws.close(code=1008)  # policy violation; a missing Origin is a non-browser client
+            return
         await ws.accept()
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         state.subscribers.add(q)

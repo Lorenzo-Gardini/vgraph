@@ -6,7 +6,9 @@ vgraph serve examples/flows --graphs examples/graphs
 
 ![The editor: function palette, graph canvas and live validation](assets/editor.png)
 
-The server listens on `127.0.0.1` only because it executes your code. Edits to `.py`
+The server listens on `127.0.0.1` only because it executes your code; it also refuses
+requests whose `Host` is not `127.0.0.1`/`localhost` and changes or live events
+requested by pages from other sites. Edits to `.py`
 files hot reload the registry (stale bytecode is handled, and the last good registry
 is kept if an import fails); edits to graph YAML files reload the graph. Run history
 survives reloads.

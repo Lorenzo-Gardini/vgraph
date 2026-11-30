@@ -30,6 +30,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     args.graphs.mkdir(parents=True, exist_ok=True)
     if not args.no_browser:
-        threading.Timer(1.0, webbrowser.open, [f"http://{HOST}:{args.port}/"]).start()
+        timer = threading.Timer(1.0, webbrowser.open, [f"http://{HOST}:{args.port}/"])
+        timer.daemon = True
+        timer.start()
     uvicorn.run(create_app(args.target, args.graphs), host=HOST, port=args.port)
     return 0

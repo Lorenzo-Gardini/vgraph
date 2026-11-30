@@ -19,11 +19,11 @@ class GraphValidationError(ValueError):
 
 class Graph:
     def __init__(self, compiled: CompiledGraph):
-        self.compiled = compiled
+        self._compiled = compiled
 
     @property
     def inputs(self) -> dict[str, Param]:
-        return self.compiled.inputs
+        return self._compiled.inputs
 
     def run(self, **inputs: Any) -> RunResult:
         try:
@@ -33,7 +33,7 @@ class Graph:
         raise RuntimeError("use 'await graph.arun(...)' inside an event loop")
 
     async def arun(self, **inputs: Any) -> RunResult:
-        return await execute(self.compiled, coerce_inputs(self.compiled, inputs))
+        return await execute(self._compiled, coerce_inputs(self._compiled, inputs))
 
 
 def load(path: str | Path, functions: str | Path) -> Graph:

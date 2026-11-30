@@ -3,9 +3,9 @@
 from importlib.metadata import version
 
 from vgraph.api import Graph, GraphValidationError, load
-from vgraph.engine import RunResult, RunStatus, Status
+from vgraph.engine import Execution, RunResult, RunStatus, Status
 from vgraph.inputs import InputError
-from vgraph.registry import branch, node
+from vgraph.registry import Param, branch, node
 
 __version__ = version("vgraph")
 
@@ -16,6 +16,8 @@ __all__ = [
     "Graph",
     "GraphValidationError",
     "InputError",
+    "Param",
+    "Execution",
     "RunResult",
     "RunStatus",
     "Status",

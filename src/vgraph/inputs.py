@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Any, get_origin
+from typing import Any, get_args, get_origin
 
 import yaml
 from pydantic import TypeAdapter, ValidationError
 
 from vgraph.compile import CompiledGraph
+
+_NULLS = ("null", "Null", "NULL", "~")
 
 
 class InputError(ValueError):
@@ -66,4 +68,8 @@ def parse_inputs(cg: CompiledGraph, text: str) -> dict[str, Any]:
         data = {}
     if not isinstance(data, dict):
         raise InputError(["inputs must be a mapping"])
+    for k, v in data.items():
+        hint = cg.inputs[k].hint if k in cg.inputs else None
+        if v in _NULLS and (hint is type(None) or type(None) in get_args(hint)):
+            data[k] = None  # YAML null only where the hint allows None; a str input keeps "null"
     return coerce_inputs(cg, data)

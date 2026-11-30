@@ -80,3 +80,13 @@ def test_coerce_python_values(cg):
     assert coerce_inputs(cg, {"path": "x"})["path"] == Path("x")
     with pytest.raises(InputError):
         coerce_inputs(cg, {"path": "x", "nope": 1})
+
+
+def test_unedited_skeleton_parses(cg):
+    got = parse_inputs(cg, input_skeleton(cg).replace("path:", "path: data.csv", 1))
+    assert got == {"path": Path("data.csv"), "sep": ",", "flag": False, "ns": None}
+
+
+def test_null_only_for_optional_hints(cg):
+    assert parse_inputs(cg, "path: a\nns: ~")["ns"] is None
+    assert parse_inputs(cg, "path: a\nsep: null")["sep"] == "null"

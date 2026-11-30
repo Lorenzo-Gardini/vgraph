@@ -133,6 +133,12 @@ def test_ws_accepts_local_origin(client):
         assert recv(ws) == {"type": "graph_changed", "name": "x"}
 
 
+def test_unparsable_graph_file_is_422(client, graphs):
+    (graphs / "dup.yaml").write_text("vgraph: 1\nnodes:\n  a: {fn: m:f}\n  a: {fn: m:g}\n")
+    r = client.get("/api/graphs/dup")
+    assert r.status_code == 422 and "duplicate key 'a'" in r.json()["detail"]
+
+
 def test_put_invalid_graph_saves_and_reports(client, graphs):
     bad = {"vgraph": 1, "nodes": {"a": {"fn": "flows.retry:missing"}}}
     out = client.put("/api/graphs/bad", json=bad).json()

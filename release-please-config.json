@@ -1,1 +1,17 @@
-{"packages": {".": {"release-type": "python", "package-name": "vgraph", "bump-minor-pre-major": true, "include-component-in-tag": false}}}
+{
+  "packages": {
+    ".": {
+      "release-type": "python",
+      "package-name": "vgraph",
+      "bump-minor-pre-major": true,
+      "include-component-in-tag": false,
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='vgraph')].version"
+        }
+      ]
+    }
+  }
+}

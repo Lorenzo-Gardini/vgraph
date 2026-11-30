@@ -146,3 +146,11 @@ def test_discover_module_name(tmp_path, clean_imports):
     (pkg / "m.py").write_text("from vgraph.registry import node\n@node\ndef g() -> int: ...\n")
     sys.path.insert(0, str(tmp_path))
     assert list(discover("vg_pkg_x").functions) == ["vg_pkg_x.m:g"]
+
+
+def test_discover_broken_module_name_reports_once(tmp_path, clean_imports):
+    (tmp_path / "vg_broken_x.py").write_text("def (:\n")
+    sys.path.insert(0, str(tmp_path))
+    reg = discover("vg_broken_x")
+    assert len(reg.issues) == 1
+    assert reg.issues[0].module == "vg_broken_x"

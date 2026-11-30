@@ -93,6 +93,9 @@ breaking). release-please derives versions and the changelog from them.
    environment `pypi`, no tokens) and deploys docs with `mkdocs gh-deploy` to `gh-pages`.
 3. PRs opened by `GITHUB_TOKEN` do not trigger CI: before merging the release PR run
    `gh workflow run ci.yml --ref <release-please branch>` and wait for it to pass.
+4. release-please bumps `pyproject.toml` but not `uv.lock`: on the release branch run
+   `uv lock`, commit `chore: sync uv.lock version` and push before merging (CI uses
+   `uv sync --frozen`, so a stale project version there does not fail the build).
 
 One-time setup by the maintainer:
 

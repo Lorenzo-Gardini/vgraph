@@ -10,12 +10,10 @@ __pycache__/
 .Python
 build/
 develop-eggs/
-dist/
+/dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
 parts/
 sdist/
 var/
@@ -221,3 +219,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+graphs/
+src/vgraph/static/
+ui/node_modules/
+.vgraph/
+site/

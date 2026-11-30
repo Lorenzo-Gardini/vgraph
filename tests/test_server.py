@@ -1,7 +1,9 @@
+import os
 import shutil
 import sys
 import threading
 import types
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -26,15 +28,71 @@ def graphs(tmp_path):
 @pytest.fixture
 def client(graphs):
     with TestClient(create_app(ROOT / "examples/flows", graphs)) as c:
-        sys.modules["flows.retry"].DELAY = 0
+        mod = sys.modules["flows.retry"]
+        old, mod.DELAY = mod.DELAY, 0
         yield c
+        mod.DELAY = old
+
+
+_pool = ThreadPoolExecutor(max_workers=4)
+
+
+def recv(ws, timeout=10):
+    """receive_json bounded by a timeout so a regression fails instead of hanging."""
+    return _pool.submit(ws.receive_json).result(timeout)
 
 
 def wait_run(ws, run_id):
     while True:
-        m = ws.receive_json()
+        m = recv(ws)
         if m["type"] == "run" and m["run_id"] == run_id and m["status"] != "running":
             return m
+
+
+def wait_node(ws):
+    while recv(ws)["type"] != "node":
+        pass
+
+
+@pytest.fixture
+def gate():
+    g = threading.Event()
+    mod = types.ModuleType("vgraph_test_gate")
+    mod.gate = g  # type: ignore[attr-defined]
+    sys.modules["vgraph_test_gate"] = mod
+    yield g
+    g.set()
+    del sys.modules["vgraph_test_gate"]
+
+
+@pytest.fixture
+def make_pkg(tmp_path):
+    """Write a package/dir of modules and forget its modules and sys.path entry afterwards."""
+    made = []
+
+    def make(name, files, package=True):
+        d = tmp_path / name
+        d.mkdir()
+        if package:
+            (d / "__init__.py").write_text("")
+        for fname, text in files.items():
+            (d / fname).write_text(text)
+        made.append(d)
+        return d
+
+    yield make
+    for d in made:
+        for m, mod in list(sys.modules.items()):
+            f = getattr(mod, "__file__", None)
+            if f and Path(f).resolve().is_relative_to(d.resolve()):
+                del sys.modules[m]
+        for entry in (str(d), str(d.parent)):
+            if entry in sys.path:
+                sys.path.remove(entry)
+
+
+def reload(c):
+    c.portal.call(c.app.state.vgraph.reload)
 
 
 def test_functions_and_graph_crud(client, graphs):
@@ -81,7 +139,7 @@ def test_run_events_and_snapshot(client):
         run_id = r.json()["run_id"]
         seen = []
         while True:
-            m = ws.receive_json()
+            m = recv(ws)
             seen.append(m["type"])
             if m["type"] == "run" and m["status"] != "running":
                 break
@@ -98,63 +156,99 @@ def test_run_events_and_snapshot(client):
     assert client.get("/api/runs/00000000-0000-0000-0000-000000000000").status_code == 404
 
 
-def test_stop_run(client):
-    sys.modules["flows.retry"].DELAY = 0.2
+GATED = (
+    "import vgraph_test_gate\nfrom vgraph import node\n\n"
+    "@node\ndef a() -> int:\n    vgraph_test_gate.gate.wait(10)\n    return 1\n\n"
+    "@node\ndef b() -> str:\n    return {!r}\n"
+)
+GATED_YAML = "vgraph: 1\nnodes:\n  a: {fn: 'gp.m:a', next: [b]}\n  b: {fn: 'gp.m:b'}\n"
+
+
+def test_stop_run(graphs, make_pkg, gate):
+    pkg = make_pkg("gp", {"m.py": GATED.format("x")})
+    (graphs / "g.yaml").write_text(GATED_YAML)
+    with TestClient(create_app(pkg, graphs)) as c, c.websocket_connect("/api/events") as ws:
+        run_id = c.post("/api/graphs/g/runs", json={"inputs": ""}).json()["run_id"]
+        wait_node(ws)  # a is running, blocked on the gate
+        assert c.post(f"/api/runs/{run_id}/stop").status_code == 202
+        gate.set()
+        assert wait_run(ws, run_id)["status"] == "stopped"
+        assert c.get(f"/api/runs/{run_id}").json()["status"] == "stopped"
+
+
+def test_reload_mid_run_keeps_old_code(graphs, make_pkg, gate):
+    pkg = make_pkg("gp", {"m.py": GATED.format("old")})
+    (graphs / "g.yaml").write_text(GATED_YAML)
+    with TestClient(create_app(pkg, graphs)) as c, c.websocket_connect("/api/events") as ws:
+        run_id = c.post("/api/graphs/g/runs", json={"inputs": ""}).json()["run_id"]
+        wait_node(ws)  # a running; b has not started yet
+        (pkg / "m.py").write_text(GATED.format("newer"))
+        reload(c)
+        gate.set()
+        assert wait_run(ws, run_id)["status"] == "ok"
+        assert c.get(f"/api/runs/{run_id}/nodes/b/1").json()["outputs"]["b"]["repr"] == "'old'"
+        run2 = c.post("/api/graphs/g/runs", json={"inputs": ""}).json()["run_id"]
+        assert wait_run(ws, run2)["status"] == "ok"
+        assert c.get(f"/api/runs/{run2}/nodes/b/1").json()["outputs"]["b"]["repr"] == "'newer'"
+
+
+def test_reload_ignores_stale_bytecode(graphs, make_pkg):
+    pkg = make_pkg(
+        "sp", {"m.py": "from vgraph import node\n\n@node\ndef f() -> str:\n    return 'aa'\n"}
+    )
+    with TestClient(create_app(pkg, graphs)) as c:
+        st = (pkg / "m.py").stat()
+        (pkg / "m.py").write_text((pkg / "m.py").read_text().replace("aa", "bb"))
+        os.utime(pkg / "m.py", ns=(st.st_atime_ns, st.st_mtime_ns))  # same size, same mtime
+        reload(c)
+        fn = c.app.state.vgraph.registry.functions["sp.m:f"].fn  # type: ignore[attr-defined]
+        assert fn() == "bb"
+
+
+def test_reload_picks_up_helper_modules(graphs, make_pkg):
+    d = make_pkg(
+        "hd",
+        {
+            "helpers.py": "def val():\n    return 'one'\n",
+            "steps.py": (
+                "import helpers\nfrom vgraph import node\n\n"
+                "@node\ndef f() -> str:\n    return helpers.val()\n"
+            ),
+        },
+        package=False,
+    )
+    with TestClient(create_app(d, graphs)) as c:
+        (d / "helpers.py").write_text("def val():\n    return 'two!'\n")
+        reload(c)
+        assert c.app.state.vgraph.registry.functions["steps:f"].fn() == "two!"  # type: ignore[attr-defined]
+
+
+def test_reload_with_errors_keeps_functions(graphs, make_pkg):
+    pkg = make_pkg(
+        "bp", {"m.py": "from vgraph import node\n\n@node\ndef f() -> int:\n    return 1\n"}
+    )
+    with TestClient(create_app(pkg, graphs)) as c:
+        (pkg / "m.py").write_text("raise RuntimeError('oops')\n")
+        reload(c)
+        out = c.get("/api/functions").json()
+        assert [f["ref"] for f in out["functions"]] == ["bp.m:f"]
+        assert "oops" in out["errors"][0]["message"]
+
+
+def test_crashed_run_is_marked_failed(client, monkeypatch):
+    async def boom(*a, **k):
+        raise RuntimeError("engine bug")
+
+    monkeypatch.setattr("vgraph.server.app.execute", boom)
     with client.websocket_connect("/api/events") as ws:
         run_id = client.post("/api/graphs/retry/runs", json={"inputs": ""}).json()["run_id"]
-        assert client.post(f"/api/runs/{run_id}/stop").status_code == 202
-        assert wait_run(ws, run_id)["status"] == "stopped"
-    assert client.get(f"/api/runs/{run_id}").json()["status"] == "stopped"
+        assert wait_run(ws, run_id)["status"] == "failed"
+    assert client.get(f"/api/runs/{run_id}").json()["status"] == "failed"
 
 
-def test_reload_mid_run_keeps_old_code(tmp_path, graphs):
-    gate = threading.Event()
-    sys.modules["vgraph_test_gate"] = types.ModuleType("vgraph_test_gate")
-    sys.modules["vgraph_test_gate"].gate = gate  # type: ignore[attr-defined]
-    pkg = tmp_path / "hotpkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
-    src = (
-        "import vgraph_test_gate\nfrom vgraph import node\n\n@node\n"
-        "def f() -> str:\n    vgraph_test_gate.gate.wait(10)\n    return {!r}\n"
-    )
-    (pkg / "m.py").write_text(src.format("old"))
-    (graphs / "hot.yaml").write_text("vgraph: 1\nnodes:\n  f: {fn: 'hotpkg.m:f'}\n")
-    try:
-        with TestClient(create_app(pkg, graphs)) as c, c.websocket_connect("/api/events") as ws:
-            run_id = c.post("/api/graphs/hot/runs", json={"inputs": ""}).json()["run_id"]
-            while ws.receive_json()["type"] != "node":
-                pass
-            (pkg / "m.py").write_text(src.format("newer"))
-            c.app.state.vgraph.reload()  # type: ignore[attr-defined]
-            gate.set()
-            assert wait_run(ws, run_id)["status"] == "ok"
-            out = c.get(f"/api/runs/{run_id}/nodes/f/1").json()["outputs"]["f"]["repr"]
-            assert out == "'old'"
-            run2 = c.post("/api/graphs/hot/runs", json={"inputs": ""}).json()["run_id"]
-            assert wait_run(ws, run2)["status"] == "ok"
-            assert c.get(f"/api/runs/{run2}/nodes/f/1").json()["outputs"]["f"]["repr"] == "'newer'"
-    finally:
-        for m in [m for m in sys.modules if m == "hotpkg" or m.startswith("hotpkg.")]:
-            del sys.modules[m]
-        del sys.modules["vgraph_test_gate"]
-
-
-def test_reload_with_errors_keeps_functions(tmp_path, graphs):
-    pkg = tmp_path / "brkpkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
-    (pkg / "m.py").write_text("from vgraph import node\n\n@node\ndef f() -> int:\n    return 1\n")
-    try:
-        with TestClient(create_app(pkg, graphs)) as c:
-            (pkg / "m.py").write_text("raise RuntimeError('oops')\n")
-            c.app.state.vgraph.reload()  # type: ignore[attr-defined]
-            out = c.get("/api/functions").json()
-            assert [f["ref"] for f in out["functions"]] == ["brkpkg.m:f"]
-            assert "oops" in out["errors"][0]["message"]
-    finally:
-        for m in [m for m in sys.modules if m == "brkpkg" or m.startswith("brkpkg.")]:
-            del sys.modules[m]
+def test_put_leaves_no_temp_files(client, graphs):
+    client.put("/api/graphs/t", json={"vgraph": 1, "nodes": {}})
+    assert sorted(p.name for p in graphs.iterdir()) == ["retry.yaml", "t.yaml"]
 
 
 def test_static_mounted_only_when_built(client):

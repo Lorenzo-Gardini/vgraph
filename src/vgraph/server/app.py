@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -56,7 +57,9 @@ def create_app(target: str | Path, graphs_dir: Path) -> FastAPI:
         for stop in state.running.values():
             stop.set()
         if state.running:
-            await asyncio.wait(list(state.running), timeout=_SHUTDOWN_GRACE)
+            _done, pending = await asyncio.wait(list(state.running), timeout=_SHUTDOWN_GRACE)
+            for t in pending:
+                t.cancel()
 
     app = FastAPI(title="vgraph", lifespan=lifespan)
     app.state.vgraph = state
@@ -127,7 +130,18 @@ def create_app(target: str | Path, graphs_dir: Path) -> FastAPI:
             execute(cg, inputs, run_id=record.run_id, on_event=on_event, stop=record.stop)
         )
         state.running[task] = record.stop
-        task.add_done_callback(lambda t: state.running.pop(t, None))
+
+        def done(t: asyncio.Task[Any]) -> None:
+            state.running.pop(t, None)
+            if (
+                not t.cancelled() and t.exception() is not None
+            ):  # engine crashed: never leave RUNNING
+                record.status = RunStatus.FAILED
+                state.publish(
+                    {"type": "run", "run_id": str(record.run_id), "graph": name, "status": "failed"}
+                )
+
+        task.add_done_callback(done)
         return JSONResponse({"run_id": str(record.run_id)}, status_code=201)
 
     @app.get("/api/graphs/{name:path}")
@@ -139,7 +153,9 @@ def create_app(target: str | Path, graphs_dir: Path) -> FastAPI:
     def put_graph(name: str, graph: GraphFile) -> dict[str, Any]:
         path = graph_path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(dump_graph_yaml(graph))
+        tmp = path.with_name(f".{path.name}.tmp")  # same dir so os.replace is atomic
+        tmp.write_text(dump_graph_yaml(graph))
+        os.replace(tmp, path)
         state.publish({"type": "graph_changed", "name": name})
         return _check(graph, state)[1]
 

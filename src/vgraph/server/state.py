@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import importlib.util
 import sys
 from collections import defaultdict, deque
 from dataclasses import dataclass
@@ -64,13 +65,25 @@ class AppState:
 
     def _target_modules(self) -> set[str]:
         path = Path(self.target)
-        root = path.resolve().name if path.is_dir() else str(self.target)
-        mods = {root, *(s.fn.__module__ for s in self.registry.functions.values())}
+        if path.is_dir():  # every module living under the directory, helpers included
+            root = path.resolve()
+            return {
+                m
+                for m, mod in sys.modules.items()
+                if (f := getattr(mod, "__file__", None)) and Path(f).resolve().is_relative_to(root)
+            }
+        mods = {str(self.target), *(s.fn.__module__ for s in self.registry.functions.values())}
         return {m for m in sys.modules if any(m == r or m.startswith(r + ".") for r in mods)}
 
     def reload(self) -> None:
-        """Re-import the target; on import errors keep the old functions and expose the errors."""
+        """Re-import the target; on import errors keep the old functions and expose the errors.
+
+        Must be called on the event loop thread (it publishes to subscriber queues).
+        """
         for name in self._target_modules():
+            f = getattr(sys.modules[name], "__file__", None)
+            if f and f.endswith(".py"):  # a same-size, same-second edit would reuse a stale .pyc
+                Path(importlib.util.cache_from_source(f)).unlink(missing_ok=True)
             del sys.modules[name]
         importlib.invalidate_caches()
         new = discover(self.target)

@@ -54,6 +54,13 @@ def test_parse_defaults_and_coercion(cg):
         ("path:", ["path: required"]),
         ("path: a\nbogus: 1", ["bogus: unknown input"]),
         ("- a", ["inputs must be a mapping"]),
+        (
+            "path: [1, 2",
+            [
+                "inputs are not valid YAML: expected ',' or ']', but got '<stream end>'"
+                " (line 1, column 12)"
+            ],
+        ),
     ],
 )
 def test_errors(cg, text, errors):

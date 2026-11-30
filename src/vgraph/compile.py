@@ -104,7 +104,8 @@ def _structure(graph: GraphFile, registry: Registry, topo: Topology) -> list[Iss
             issues.append(
                 Issue(
                     "back_edge_not_from_branch",
-                    f"edge '{e.src}' -> '{e.dst}' closes a loop but does not leave a @branch exit",
+                    f"edge '{e.src}' -> '{e.dst}' closes a loop but does not leave a @branch exit;"
+                    " put the @branch at the end of the loop so its exit closes the cycle",
                     e.src,
                     (e.src, e.dst),
                 )
@@ -154,7 +155,9 @@ def compile_graph(graph: GraphFile, registry: Registry) -> tuple[CompiledGraph |
                     )
                 )
             elif clashes := [
-                (a, b) for a, b in combinations(producers, 2) if not topo.exclusive(a, b)
+                (a, b)
+                for a, b in combinations(producers or feedback, 2)
+                if not topo.exclusive(a, b)
             ]:
                 for a, b in clashes:
                     issues.append(

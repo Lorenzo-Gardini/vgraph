@@ -139,6 +139,7 @@ def test_back_edge_not_from_branch(compile_yaml):
     _, issues = compile_yaml(g("a: {fn: solo, next: [b]}\nb: {fn: solo, next: [a]}"), solo)
     i = only(issues, "back_edge_not_from_branch")
     assert i.edge == ("b", "a") and "'b'" in i.message and "'a'" in i.message
+    assert "put the @branch at the end of the loop" in i.message
 
 
 def test_no_entry(compile_yaml):
@@ -304,3 +305,18 @@ def test_graph_input_required_if_any_consumer_requires_it(compile_yaml):
     )
     assert issues == [] and compiled is not None
     assert not compiled.inputs["sep"].has_default
+
+
+@branch
+def check_draft(draft: str) -> Verdict: ...
+
+
+def test_feedback_producers_conflict(compile_yaml):
+    _, issues = compile_yaml(
+        g("gen: {fn: generate, next: [a]}\na: {fn: validate, next: [b]}\n"
+          "b: {fn: validate, next: [check]}\n"
+          "check: {fn: check_draft, next: {RETRY: gen, OK: done}}\ndone: {fn: solo}"),
+        generate, validate, check_draft, solo,
+    )  # fmt: skip
+    i = only(issues, "name_conflict")
+    assert i.node == "gen" and "'a'" in i.message and "'b'" in i.message

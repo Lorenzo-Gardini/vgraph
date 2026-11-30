@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -28,6 +30,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command != "serve":
         parser.print_help()
         return 2
+    if os.getcwd() not in sys.path:  # console scripts put their bin/ there instead
+        sys.path.insert(0, os.getcwd())
     args.graphs.mkdir(parents=True, exist_ok=True)
     if not args.no_browser:
         timer = threading.Timer(1.0, webbrowser.open, [f"http://{HOST}:{args.port}/"])

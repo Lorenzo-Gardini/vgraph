@@ -1,6 +1,6 @@
 [project]
 name = "vgraph"
-version = "0.0.0"
+version = "0.1.0"
 description = "Typed function graphs with a local web UI"
 readme = "README.md"
 license = "Apache-2.0"

@@ -53,20 +53,24 @@ export const api = {
 };
 export type { InputErrors, IssuesBody };
 
-/** Opens /api/events and reconnects after drops; returns a function that closes it for good. */
-export function connectEvents(onMessage: (e: ServerEvent) => void): () => void {
+/**
+ * Opens /api/events and reconnects after drops; `onReopen` runs once a reconnection is up
+ * (events were missed meanwhile). Returns a function that closes it for good.
+ */
+export function connectEvents(onMessage: (e: ServerEvent) => void, onReopen: () => void = () => {}): () => void {
   let ws: WebSocket | undefined;
   let closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const open = () => {
+  const open = (retry: boolean) => {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/api/events`);
+    if (retry) ws.onopen = onReopen;
     ws.onmessage = (m) => onMessage(JSON.parse(m.data as string) as ServerEvent);
     ws.onclose = () => {
-      if (!closed) timer = setTimeout(open, 1000);
+      if (!closed) timer = setTimeout(open, 1000, true);
     };
   };
-  open();
+  open(false);
   return () => {
     closed = true;
     clearTimeout(timer);

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { RunSummary, ServerEvent } from "../api/types";
-import { applyEvent, emptyRun, fromSnapshot, type RunView } from "../logic/run";
+import type { RunSnapshot, RunSummary, ServerEvent } from "../api/types";
+import { applyEvent, bufferEarly, emptyRun, fromSnapshot, type RunView } from "../logic/run";
 
 const KEEP = 20; // runs whose early events are buffered (the server's history size)
+const KEEP_EVENTS = 200; // per run: a run nobody displays must not grow the buffer forever
 
 /** The run on display for `graph`: start, stop, pick from history, follow live events. */
 export function useRun(graph: string | null) {
@@ -37,9 +38,7 @@ export function useRun(graph: string | null) {
       if (!("run_id" in ev) || ev.graph !== graphRef.current) return;
       if (ev.type === "run") refreshHistory();
       if (ev.run_id === shown.current) return setRun((v) => v && applyEvent(v, ev));
-      const buf = early.current;
-      buf.set(ev.run_id, [...(buf.get(ev.run_id) ?? []), ev]);
-      if (buf.size > KEEP) buf.delete(buf.keys().next().value!);
+      bufferEarly(early.current, ev.run_id, ev, KEEP, KEEP_EVENTS);
     },
     [refreshHistory],
   );
@@ -54,18 +53,30 @@ export function useRun(graph: string | null) {
     refreshHistory();
   };
 
-  const show = async (runId: string) => {
+  const show = useCallback(async (runId: string) => {
     early.current.delete(runId);
-    shown.current = null;
-    const snap = await api.getRun(runId);
+    shown.current = null; // buffer the run's events while the GET is in flight
+    let snap: RunSnapshot;
+    try {
+      snap = await api.getRun(runId);
+    } catch (e) {
+      display(null); // never leave the old run on screen without its live events
+      throw e;
+    }
     if (snap.graph !== graphRef.current) return;
-    // shortcut: events that raced the GET are re-applied; a pass reset among them can flicker a node until its next event
+    // shortcut: fromSnapshot cannot represent pass resets that happened before show(), so a reset node keeps its previous execution's colour until its next event; cosmetic and transient
     const evs = early.current.get(runId) ?? [];
     early.current.delete(runId);
     display(evs.reduce(applyEvent, fromSnapshot(snap)));
-  };
+  }, []);
+
+  /** After a reconnection: events were missed, so reload history and the run on display (gone after a server restart). */
+  const resync = useCallback(() => {
+    refreshHistory();
+    if (shown.current !== null) show(shown.current).catch(console.error);
+  }, [refreshHistory, show]);
 
   const stop = () => run && api.stopRun(run.runId).catch(console.error);
 
-  return { run, history, start, show, stop, close: () => display(null), onEvent };
+  return { run, history, start, show, stop, close: () => display(null), onEvent, resync };
 }

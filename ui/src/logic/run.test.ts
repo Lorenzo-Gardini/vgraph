@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExecutionView, GraphFile, ServerEvent, Status } from "../api/types";
 import { toFlow } from "./graphModel";
-import { applyEvent, duration, emptyRun, fromSnapshot, nodeStatus } from "./run";
+import { applyEvent, bufferEarly, duration, emptyRun, fromSnapshot, nodeStatus } from "./run";
 import { buildView } from "./view";
 
 const ex = (node: string, number: number, status: Status, extra: Partial<ExecutionView> = {}): ExecutionView => ({
@@ -93,5 +93,16 @@ describe("run view", () => {
     const width = Object.fromEntries(edges.map((e) => [e.id, e.style!.strokeWidth]));
     expect(width).toEqual({ "fmt->csv:CSV": 2, "fmt->json:JSON": 1.5, "csv->merge:": 2, "json->merge:": 1.5 });
     expect(buildView(toFlow(g, {}), {}, [], null).nodes[0]!.data.status).toBeUndefined();
+  });
+});
+
+describe("early-event buffer", () => {
+  it("keeps the newest events of the newest runs", () => {
+    const buf = new Map<string, ServerEvent[]>();
+    for (let i = 1; i <= 5; i++) bufferEarly(buf, "r1", node(ex("n", i, "ok")), 2, 3);
+    expect(buf.get("r1")!.map((e) => e.type === "node" && e.execution.number)).toEqual([3, 4, 5]);
+    bufferEarly(buf, "r2", node(ex("n", 1, "ok"), "r2"), 2, 3);
+    bufferEarly(buf, "r3", node(ex("n", 1, "ok"), "r3"), 2, 3);
+    expect([...buf.keys()]).toEqual(["r2", "r3"]);
   });
 });

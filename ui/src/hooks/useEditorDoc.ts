@@ -92,6 +92,14 @@ export function useEditorDoc() {
     [refreshFunctions, refreshGraphs, open],
   );
 
+  /** After a reconnection: events were missed (or the server restarted), so reload everything. */
+  const resync = useCallback(() => {
+    onEvent({ type: "registry_changed" });
+    const n = live.current.name;
+    if (n === null) refreshGraphs().catch(console.error);
+    else onEvent({ type: "graph_changed", name: n }); // also refreshes the graph list
+  }, [onEvent, refreshGraphs]);
+
   // Every change → debounced validation; stale responses are dropped.
   const seq = useRef(0);
   useEffect(() => {
@@ -159,5 +167,6 @@ export function useEditorDoc() {
     create,
     remove,
     onEvent,
+    resync,
   };
 }

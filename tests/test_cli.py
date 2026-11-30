@@ -1,3 +1,4 @@
+import sys
 import webbrowser
 
 import uvicorn
@@ -39,3 +40,19 @@ def test_uvicorn_has_a_websocket_implementation(tmp_path):
     cfg = uvicorn.Config(create_app("examples/flows", tmp_path))
     cfg.load()
     assert cfg.ws_protocol_class is not None
+
+
+def test_serve_imports_a_module_from_the_cwd(tmp_path, monkeypatch):
+    # The console script puts its bin/ directory, not the cwd, on sys.path.
+    (tmp_path / "vg_cwd_mod.py").write_text(
+        "from vgraph import node\n\n@node\ndef f() -> int:\n    return 1\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if p not in ("", str(tmp_path))])
+    apps = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: apps.append(app))
+    try:
+        cli.main(["serve", "vg_cwd_mod", "--graphs", str(tmp_path / "g"), "--no-browser"])
+    finally:
+        sys.modules.pop("vg_cwd_mod", None)
+    assert list(apps[0].state.vgraph.registry.functions) == ["vg_cwd_mod:f"]

@@ -3,6 +3,7 @@ import webbrowser
 import uvicorn
 
 from vgraph import cli
+from vgraph.server.app import create_app
 
 
 def test_serve_binds_loopback_and_creates_graphs_dir(tmp_path, monkeypatch, capsys):
@@ -31,3 +32,10 @@ def test_serve_opens_browser(tmp_path, monkeypatch):
 def test_no_command_prints_help(capsys):
     assert cli.main([]) == 2
     assert "serve" in capsys.readouterr().out
+
+
+def test_uvicorn_has_a_websocket_implementation(tmp_path):
+    # Without websockets/wsproto installed uvicorn answers 404 on /api/events.
+    cfg = uvicorn.Config(create_app("examples/flows", tmp_path))
+    cfg.load()
+    assert cfg.ws_protocol_class is not None

@@ -1,9 +1,6 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import type { FlowNodeData } from "../logic/graphModel";
+import { BACK_HANDLE, type FlowNodeData } from "../logic/graphModel";
 import { nodeHeight } from "../logic/layout";
-
-/** Back edges enter on the left so they route around the column instead of through it. */
-export const BACK_HANDLE = "back";
 
 export interface NodeBoxData extends FlowNodeData {
   subtitle: string;

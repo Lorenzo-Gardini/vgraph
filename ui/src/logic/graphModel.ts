@@ -18,6 +18,9 @@ export const accepted = (f: FunctionView | undefined) => [
   ...new Set(f?.params.flatMap((p) => p.accepts) ?? []),
 ];
 
+/** Back edges enter on the left so they route around the column instead of through it. */
+export const BACK_HANDLE = "back";
+
 export const edgeId = (src: string, dst: string, exit: string) => `${src}->${dst}:${exit}`;
 
 /** Outgoing (target, exit) pairs; repeated list targets collapse to one edge, as in topology.py. */

@@ -7,6 +7,7 @@ images. Needs the built UI (`cd ui && npm run build`).
 """
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -28,6 +29,16 @@ MAX_GIF = 5 * 1024 * 1024
 # Default to the system Chrome: Playwright's own chromium download can be blocked (e.g. by a
 # TLS-intercepting proxy). Set VGRAPH_DEMO_BROWSER_CHANNEL="" to use the bundled chromium.
 CHANNEL = os.environ.get("VGRAPH_DEMO_BROWSER_CHANNEL", "chrome") or None
+REDACT = """
+const root = %s;
+new MutationObserver(() => {
+  const walk = document.createTreeWalker(document, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const t = walk.currentNode;
+    if (t.data.includes(root)) t.data = t.data.replaceAll(root, "");
+  }
+}).observe(document, { childList: true, subtree: true, characterData: true });
+"""
 
 
 def start_server() -> subprocess.Popen:
@@ -111,12 +122,6 @@ def inspect(page: Page, node: str) -> None:
     page.wait_for_selector(".node-panel")
     if page.locator(".node-panel summary").count():
         page.click(".node-panel summary")  # expand the traceback
-        # Show repo-relative paths: absolute ones would put the local home directory in the docs.
-        page.eval_on_selector(
-            ".node-panel details pre",
-            "(el, root) => { el.textContent = el.textContent.replaceAll(root, '') }",
-            f"{ROOT}/",
-        )
     page.wait_for_timeout(700)  # the canvas refits around the panel
 
 
@@ -127,6 +132,9 @@ def main() -> None:
         with sync_playwright() as p:
             browser = p.chromium.launch(channel=CHANNEL)
             page = browser.new_page(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
+            # Repo-relative paths in every rendered text, before it is ever painted: absolute
+            # ones (tracebacks) would put the local home directory in the docs.
+            page.add_init_script(REDACT % json.dumps(f"{ROOT}/"))
             page.goto(URL)
             page.evaluate("localStorage.clear()")  # no remembered run inputs
             open_graph(page, "ingest")
@@ -140,6 +148,7 @@ def main() -> None:
             rec.film_run()
             inspect(page, "parse_csv")
             rec.snap(hold=3.0)
+            assert str(ROOT) not in page.inner_text("body"), "unredacted local path on screen"
             page.screenshot(path=ASSETS / "node-panel.png")
             rec.save(ASSETS / "demo.gif")
 
@@ -153,7 +162,11 @@ def main() -> None:
             browser.close()
     finally:
         server.terminate()
-        server.wait(timeout=10)
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
 
 
 if __name__ == "__main__":

@@ -19,7 +19,9 @@ nodes:
 - A JSON Schema ships with the package (`graph.schema.json`) for editor completion.
 - Validation on load covers: unknown `fn`, unknown ids in `next`, branch coverage, back
   edges only from branches, resolvable inputs on every path, type compatibility, name
-  conflicts and annotation errors. Errors carry the node id or edge.
+  conflicts. Errors carry the node id or edge. Annotation errors in your functions are
+  reported by the registry as import issues, appended as context to
+  `GraphValidationError`.
 
 Saving from the UI rewrites the file canonically (deterministic key order); comments
 are not preserved.

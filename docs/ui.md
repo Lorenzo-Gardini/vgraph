@@ -12,7 +12,7 @@ survives reloads.
 - **Palette:** functions grouped by module, searchable, with signature summary.
 - **Canvas:** drag to connect; branch nodes have one handle per member; live
   validation with a clickable error list. Invalid graphs can be saved, but Run is
-  disabled.
+  disabled while the graph is invalid or has unsaved edits.
 - **Run dialog:** YAML pre-filled with the inferred inputs; errors shown inline.
 - **Colours:** pending grey, running blue, ok green, failed red, skipped dark grey.
 - **Node panel:** status, duration, inputs, outputs, error and traceback, skip reason,

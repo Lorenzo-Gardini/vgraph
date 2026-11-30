@@ -47,10 +47,13 @@ Source of truth: `docs/superpowers/specs/2026-11-30-vgraph-design.md` §4.2-4.5;
 - [ ] No shadowing: a name has at most one producer on any path to a consumer, except
       on mutually exclusive branch arms. The error suggests renaming outputs.
 - [ ] The missing-input check reasons over branch-exit scenarios; a plain parallel join is fine.
-- [ ] Join rule: a node runs when all forward predecessors finished and at least one is
-      ok (or it is an entry); all skipped means skipped. Back edges are never waited on.
-- [ ] Skip reasons are exactly: `branch not taken (x=MEMBER)`, `upstream failed: X`,
-      `all predecessors skipped`, `missing input: p`, `stopped by user`.
+- [ ] Join rule: a node is decided when all forward predecessors finished; if all are
+      skipped it is skipped, otherwise it runs (failed predecessors follow R1-R5, so a
+      node with no ok predecessor can run by handling a failure). Back edges are never waited on.
+- [ ] Skip reasons: `branch not taken (x=MEMBER)`, `upstream failed: X`, `missing input: p`,
+      `stopped by user`, and `all predecessors skipped`. When all predecessors are skipped
+      the node inherits the first predecessor's reason if any; the literal text is used
+      when none has one, or for nodes that never started at run end.
 - [ ] Loops are do-while shaped: a back edge may only leave a `@branch` exit. Feedback
       between passes only via a parameter with a Python default. No iteration limit
       (Stop is the escape hatch). Every execution is recorded (`#1..#N`).

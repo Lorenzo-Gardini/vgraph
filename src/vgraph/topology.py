@@ -72,6 +72,7 @@ class Topology:
         return n in self._walk(self.entries, blocked)
 
     def exclusive(self, a: str, b: str) -> bool:
+        # A branch takes exactly one member per pass, hence disjoint exit sets mean exclusive.
         for br in self._dom[a] & self._dom[b] - {a, b}:
             edges = self.succs(br)
             if all(e.exit is None for e in edges):
@@ -98,7 +99,11 @@ def build_topology(graph: GraphFile) -> Topology:
 
     back: set[Edge] = set()
     visited: set[str] = set()
-    for root in nodes:
+    has_any_in = {e.dst for n in nodes for e in out[n]}
+    # Roots: no-incoming nodes, then non-branches, so a pure cycle is closed by a branch exit.
+    roots = [n for n in nodes if n not in has_any_in]
+    roots += [n for n in nodes if not isinstance(graph.nodes[n].next, dict)]
+    for root in roots + nodes:
         if root in visited:
             continue
         visited.add(root)

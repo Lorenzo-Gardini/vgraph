@@ -80,3 +80,24 @@ a: {fn: m:f}
 b: {fn: m:f}
 """)
     assert not t.exclusive("a", "b")
+
+
+def test_loop_branch_listed_first_no_external_entry():
+    t = topo("""
+check: {fn: m:f, next: {RETRY: download, OK: process}}
+download: {fn: m:f, next: [check]}
+process: {fn: m:f}
+""")
+    assert t.back == [Edge("check", "download", "RETRY")]
+    assert t.entries == ["download"]
+
+
+def test_loop_branch_listed_first_with_external_entry():
+    t = topo("""
+check: {fn: m:f, next: {RETRY: download, OK: done}}
+start: {fn: m:f, next: [download]}
+download: {fn: m:f, next: [check]}
+done: {fn: m:f}
+""")
+    assert t.back == [Edge("check", "download", "RETRY")]
+    assert t.entries == ["start"]

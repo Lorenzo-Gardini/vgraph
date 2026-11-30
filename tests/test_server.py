@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+import vgraph
 from vgraph.engine import Execution, Status
 from vgraph.server.app import create_app
 from vgraph.server.views import execution_view, safe_repr
@@ -226,7 +227,8 @@ def test_put_leaves_no_temp_files(client, graphs):
 
 
 def test_static_mounted_only_when_built(client):
-    assert client.get("/").status_code == 404  # no static/index.html in the package
+    built = (Path(vgraph.__file__).parent / "static" / "index.html").exists()
+    assert client.get("/").status_code == (200 if built else 404)
 
 
 class Unprintable(Exception):

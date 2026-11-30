@@ -22,6 +22,7 @@ interface Props {
   onSelect: (sel: { kind: "node" | "edge"; id: string } | null) => void;
   onDropFn: (ref: string) => void;
   empty: string | null; // hint shown over the canvas
+  readOnly: boolean; // a run is on display: clicks inspect, nothing edits
 }
 
 // Positions come from layout() after every structural change, so nodes are not draggable.
@@ -30,11 +31,11 @@ export function Canvas(p: Props) {
     <div
       className="canvas"
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
+        if (!p.readOnly && e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
       }}
       onDrop={(e) => {
         const ref = e.dataTransfer.getData(DRAG_TYPE);
-        if (ref) p.onDropFn(ref);
+        if (ref && !p.readOnly) p.onDropFn(ref);
       }}
     >
       <ReactFlow
@@ -48,7 +49,9 @@ export function Canvas(p: Props) {
         onEdgeClick={(_, e) => p.onSelect({ kind: "edge", id: e.id })}
         onPaneClick={() => p.onSelect(null)}
         nodesDraggable={false}
-        deleteKeyCode={["Backspace", "Delete"]}
+        nodesConnectable={!p.readOnly}
+        edgesFocusable={!p.readOnly}
+        deleteKeyCode={p.readOnly ? null : ["Backspace", "Delete"]}
         fitView
         fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
         minZoom={0.2}

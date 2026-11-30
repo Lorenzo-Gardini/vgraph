@@ -1,0 +1,11 @@
+vgraph: 1
+nodes:
+  read_input:
+    fn: flows.ingest:read_input
+    next: [by_format]
+  by_format:
+    fn: flows.ingest:by_format
+    next: {CSV: parse_csv, JSON: parse_json}
+  parse_csv: {fn: "flows.ingest:parse_csv", next: [merge]}
+  parse_json: {fn: "flows.ingest:parse_json", next: [merge]}
+  merge: {fn: "flows.ingest:merge"}

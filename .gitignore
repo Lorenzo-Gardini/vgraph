@@ -219,8 +219,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-graphs/
+/graphs/
 src/vgraph/static/
 ui/node_modules/
 .vgraph/
-site/
+/site/

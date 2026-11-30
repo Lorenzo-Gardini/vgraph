@@ -1,0 +1,8 @@
+vgraph: 1
+nodes:
+  download: {fn: "flows.retry:download", next: [evaluate]}
+  evaluate: {fn: "flows.retry:evaluate", next: [check]}
+  check:
+    fn: flows.retry:check
+    next: {RETRY: download, DONE: publish}
+  publish: {fn: "flows.retry:publish"}

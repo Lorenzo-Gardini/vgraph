@@ -6,7 +6,7 @@ One rule covers every node; there is no special barrier node.
 - A node is **decided** when all its forward predecessors have finished (ok, failed
   or skipped). It is **skipped** if all of them are skipped; otherwise the
   [exceptions-as-values](errors.md) rules decide (it runs, or is skipped with
-  `upstream failed: …`).
+  `upstream failed: …` or `missing input: p`).
   Entry nodes just run.
 
 In `ingest.yaml`, `merge` waits for `parse_csv` and `parse_json`. Only one of them
@@ -25,8 +25,8 @@ runs because it handles the failure.
 | `stopped by user` | the run was stopped before the node started |
 
 A node whose forward predecessors are all skipped is skipped. If every one of them
-reached it through a branch exit that was not taken, it gets that branch's reason
-(`branch not taken (x=MEMBER)`); otherwise `all predecessors skipped`. Nodes that never
+reached it through a branch exit that was not taken, it gets the first predecessor's branch
+reason (`branch not taken (x=MEMBER)`); otherwise `all predecessors skipped`. Nodes that never
 started get `stopped by user` after a Stop, or `all predecessors skipped` otherwise.
 
 ## Ambiguity

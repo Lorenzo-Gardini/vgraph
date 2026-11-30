@@ -49,8 +49,8 @@ Source of truth: `docs/superpowers/specs/2026-11-30-vgraph-design.md` §4.2-4.5;
 - [ ] The missing-input check reasons over branch-exit scenarios; a plain parallel join is fine.
 - [ ] Join rule: a node is decided when all forward predecessors finished; if all are
       skipped it is skipped, otherwise the R1-R5 rules decide (it runs, or is skipped with
-      `upstream failed: X`), so a node with no ok predecessor can run by handling a failure.
-      Back edges are never waited on.
+      `upstream failed: X` or `missing input: p`), so a node with no ok predecessor can run
+      by handling a failure. Back edges are never waited on.
 - [ ] Skip reasons: `branch not taken (x=MEMBER)`, `upstream failed: X`, `missing input: p`,
       `stopped by user`, `all predecessors skipped`. All-skipped predecessors give the branch
       reason only if every one is a not-taken branch exit, else `all predecessors skipped`.

@@ -65,32 +65,6 @@ def gate():
     del sys.modules["vgraph_test_gate"]
 
 
-@pytest.fixture
-def make_pkg(tmp_path):
-    """Write a package/dir of modules and forget its modules and sys.path entry afterwards."""
-    made = []
-
-    def make(name, files, package=True):
-        d = tmp_path / name
-        d.mkdir()
-        if package:
-            (d / "__init__.py").write_text("")
-        for fname, text in files.items():
-            (d / fname).write_text(text)
-        made.append(d)
-        return d
-
-    yield make
-    for d in made:
-        for m, mod in list(sys.modules.items()):
-            f = getattr(mod, "__file__", None)
-            if f and Path(f).resolve().is_relative_to(d.resolve()):
-                del sys.modules[m]
-        for entry in (str(d), str(d.parent)):
-            if entry in sys.path:
-                sys.path.remove(entry)
-
-
 def reload(c):
     c.portal.call(c.app.state.vgraph.reload)
 

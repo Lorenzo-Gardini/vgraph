@@ -23,6 +23,7 @@ from vgraph.inputs import InputError, input_skeleton, parse_inputs
 from vgraph.model import GraphFile, dump_graph_yaml, parse_graph_yaml
 from vgraph.server.state import AppState, RunRecord
 from vgraph.server.views import execution_view, function_view, issue_view
+from vgraph.server.watch import watch
 
 _NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 _SHUTDOWN_GRACE = 5.0
@@ -53,7 +54,11 @@ def create_app(target: str | Path, graphs_dir: Path) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        stop_watch = asyncio.Event()
+        watcher = asyncio.create_task(watch(state, stop_watch))
         yield
+        stop_watch.set()
+        await watcher
         for stop in state.running.values():
             stop.set()
         if state.running:

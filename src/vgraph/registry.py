@@ -124,7 +124,7 @@ class Registry:
 def _import(name: str, reg: Registry) -> Any:
     try:
         return importlib.import_module(name)
-    except Exception as e:  # noqa: BLE001 - any import failure becomes an issue
+    except (Exception, SystemExit) as e:  # noqa: BLE001 - any import failure becomes an issue
         reg.issues.append(ImportIssue(name, f"{type(e).__name__}: {e}"))
         return None
 

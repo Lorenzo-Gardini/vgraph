@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
+import sys
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 from vgraph.engine import Execution, RunStatus
+from vgraph.registry import ImportIssue, discover
 
 
 @dataclass
@@ -39,3 +44,38 @@ class RunHistory:
 
     def get(self, run_id: UUID) -> RunRecord | None:
         return self._by_id.get(run_id)
+
+
+class AppState:
+    """Everything the HTTP app shares: registry, run history, subscribers and running tasks."""
+
+    def __init__(self, target: str | Path, graphs_dir: Path):
+        self.target = target
+        self.graphs_dir = graphs_dir
+        self.history = RunHistory()
+        self.subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self.running: dict[asyncio.Task[Any], asyncio.Event] = {}  # task -> its stop event
+        self.registry = discover(target)
+        self.registry_errors: list[ImportIssue] = self.registry.issues
+
+    def publish(self, message: dict[str, Any]) -> None:
+        for q in self.subscribers:
+            q.put_nowait(message)
+
+    def _target_modules(self) -> set[str]:
+        path = Path(self.target)
+        root = path.resolve().name if path.is_dir() else str(self.target)
+        mods = {root, *(s.fn.__module__ for s in self.registry.functions.values())}
+        return {m for m in sys.modules if any(m == r or m.startswith(r + ".") for r in mods)}
+
+    def reload(self) -> None:
+        """Re-import the target; on import errors keep the old functions and expose the errors."""
+        for name in self._target_modules():
+            del sys.modules[name]
+        importlib.invalidate_caches()
+        new = discover(self.target)
+        if new.issues:
+            self.registry_errors = new.issues
+        else:
+            self.registry, self.registry_errors = new, []
+        self.publish({"type": "registry_changed"})

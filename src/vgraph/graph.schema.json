@@ -1,0 +1,56 @@
+{
+  "$defs": {
+    "NodeSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "fn": {
+          "title": "Fn",
+          "type": "string"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          ],
+          "default": [],
+          "title": "Next"
+        }
+      },
+      "required": [
+        "fn"
+      ],
+      "title": "NodeSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "vgraph": {
+      "title": "Vgraph",
+      "type": "integer"
+    },
+    "nodes": {
+      "additionalProperties": {
+        "$ref": "#/$defs/NodeSpec"
+      },
+      "title": "Nodes",
+      "type": "object"
+    }
+  },
+  "required": [
+    "vgraph",
+    "nodes"
+  ],
+  "title": "GraphFile",
+  "type": "object"
+}

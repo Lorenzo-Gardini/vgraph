@@ -10,6 +10,7 @@ import yaml
 from pydantic import TypeAdapter, ValidationError
 
 from vgraph.compile import CompiledGraph
+from vgraph.model import StrictLoader
 
 _NULLS = ("null", "Null", "NULL", "~")
 
@@ -64,11 +65,12 @@ def coerce_inputs(cg: CompiledGraph, values: Mapping[str, Any]) -> dict[str, Any
 
 def parse_inputs(cg: CompiledGraph, text: str) -> dict[str, Any]:
     try:
-        data = yaml.load(text, Loader=yaml.BaseLoader)  # noqa: S506 - BaseLoader yields only str/list/dict
-    except yaml.MarkedYAMLError as e:
-        m = e.problem_mark
+        data = yaml.load(text, Loader=StrictLoader)  # noqa: S506 - yields only str/list/dict
+    except yaml.YAMLError as e:  # ReaderError (control characters) has no mark or problem
+        m = getattr(e, "problem_mark", None)
         at = f" (line {m.line + 1}, column {m.column + 1})" if m else ""
-        raise InputError([f"inputs are not valid YAML: {e.problem or 'syntax error'}{at}"]) from e
+        problem = getattr(e, "problem", None) or getattr(e, "reason", None) or "syntax error"
+        raise InputError([f"inputs are not valid YAML: {problem}{at}"]) from e
     if data is None:
         data = {}
     if not isinstance(data, dict):

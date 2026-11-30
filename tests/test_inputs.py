@@ -55,6 +55,11 @@ def test_parse_defaults_and_coercion(cg):
         ("path: a\nbogus: 1", ["bogus: unknown input"]),
         ("- a", ["inputs must be a mapping"]),
         (
+            "path: a\npath: b",
+            ["inputs are not valid YAML: found duplicate key 'path' (line 2, column 1)"],
+        ),
+        ("\x07", ["inputs are not valid YAML: special characters are not allowed"]),
+        (
             "path: [1, 2",
             [
                 "inputs are not valid YAML: expected ',' or ']', but got '<stream end>'"

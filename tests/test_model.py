@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 import vgraph
@@ -54,6 +55,12 @@ def test_yaml_bool_like_keys_stay_strings():
     g = parse_graph_yaml(text)
     assert list(g.nodes["a"].next) == ["YES", "NO", "ON"]
     assert parse_graph_yaml(dump_graph_yaml(g)) == g
+
+
+def test_duplicate_keys_rejected():
+    text = "vgraph: 1\nnodes:\n  a: {fn: m:f}\n  a: {fn: m:g}\n"
+    with pytest.raises(yaml.YAMLError, match="duplicate key 'a'"):
+        parse_graph_yaml(text)
 
 
 def test_unknown_key_rejected():

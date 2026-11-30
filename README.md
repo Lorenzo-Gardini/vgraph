@@ -7,7 +7,7 @@
 <p>
   <a href="https://pypi.org/project/vgraph/"><img alt="PyPI" src="https://img.shields.io/pypi/v/vgraph?logo=pypi&logoColor=white"></a>
   <img alt="Python 3.12+" src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="https://github.com/Lorenzo-Gardini/vgraph/blob/main/LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <a href="https://github.com/Lorenzo-Gardini/vgraph/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/Lorenzo-Gardini/vgraph/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://lorenzo-gardini.github.io/vgraph/"><img alt="Docs" src="https://img.shields.io/badge/docs-mkdocs-526CFE?logo=materialformkdocs&logoColor=white"></a>
 </p>
@@ -15,7 +15,7 @@
 <p>Compose small, typed functions into a graph, then run it and watch it execute in a
 local editor with AWS Step Functions style colours.</p>
 
-<img alt="vgraph running the ingest graph: nodes turn blue while running, then green, red or grey" src="docs/assets/demo.gif" width="800">
+<img alt="vgraph running the ingest graph: nodes turn blue while running, then green, red or grey" src="https://raw.githubusercontent.com/Lorenzo-Gardini/vgraph/main/docs/assets/demo.gif" width="800">
 
 </div>
 
@@ -41,7 +41,7 @@ Requires Python 3.12 or newer.
 ## 🚀 Quick start
 
 **1. Write functions.** Decorate typed functions with `@node` or `@branch`. From
-[`examples/flows/ingest.py`](examples/flows/ingest.py) (abridged):
+[`examples/flows/ingest.py`](https://github.com/Lorenzo-Gardini/vgraph/blob/main/examples/flows/ingest.py) (abridged):
 
 ```python
 from vgraph import branch, node
@@ -151,15 +151,15 @@ async def download(feedback: str = "") -> int:  # "" on the first pass
 
 <table>
   <tr>
-    <td width="50%"><img alt="The editor: function palette, graph canvas and live validation" src="docs/assets/editor.png"></td>
-    <td width="50%"><img alt="The node panel of a failed node with its error, traceback, inputs and outputs" src="docs/assets/node-panel.png"></td>
+    <td width="50%"><img alt="The editor: function palette, graph canvas and live validation" src="https://raw.githubusercontent.com/Lorenzo-Gardini/vgraph/main/docs/assets/editor.png"></td>
+    <td width="50%"><img alt="The node panel of a failed node with its error, traceback, inputs and outputs" src="https://raw.githubusercontent.com/Lorenzo-Gardini/vgraph/main/docs/assets/node-panel.png"></td>
   </tr>
   <tr>
     <td align="center">Editor: palette, canvas, live validation</td>
     <td align="center">A failed node: error, traceback, inputs, outputs</td>
   </tr>
   <tr>
-    <td colspan="2"><img alt="A loop that ran three times: ×3 badges and the #1 to #3 execution picker" src="docs/assets/loop.png"></td>
+    <td colspan="2"><img alt="A loop that ran three times: ×3 badges and the #1 to #3 execution picker" src="https://raw.githubusercontent.com/Lorenzo-Gardini/vgraph/main/docs/assets/loop.png"></td>
   </tr>
   <tr>
     <td colspan="2" align="center">A loop: every pass is recorded, <code>#1…#3</code></td>
@@ -188,9 +188,9 @@ cd ui && npm ci && npm test && npm run typecheck && npm run build
 
 Work on a branch, write tests first, open a PR, wait for green CI and rebase-merge.
 Use conventional commits: release-please builds releases from them. See
-[`AGENTS.md`](AGENTS.md) for the architecture and the invariants. To regenerate the
+[`AGENTS.md`](https://github.com/Lorenzo-Gardini/vgraph/blob/main/AGENTS.md) for the architecture and the invariants. To regenerate the
 images above, run `uv run python scripts/record_demo.py`.
 
 ## 📄 License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/Lorenzo-Gardini/vgraph/blob/main/LICENSE)

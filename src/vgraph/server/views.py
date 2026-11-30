@@ -10,12 +10,23 @@ from vgraph.inputs import type_name
 from vgraph.registry import FunctionSpec, Param
 
 
+def _safe_str(e: BaseException) -> str:
+    try:
+        return str(e)
+    except Exception:
+        return f"<unprintable {type(e).__name__}>"
+
+
+def _bounded(text: str, limit: int | None) -> str:
+    return text if limit is None else text[:limit]
+
+
 def safe_repr(value: Any, limit: int | None = 4096) -> tuple[str, bool]:
     """Return (repr text, truncated); never raises."""
     try:
         text = repr(value)
     except Exception as e:
-        return f"<repr failed: {type(e).__name__}: {e}>", False
+        return _bounded(f"<repr failed: {type(e).__name__}: {_safe_str(e)}>", limit), False
     if limit is not None and len(text) > limit:
         return text[:limit], True
     return text, False
@@ -35,7 +46,9 @@ def execution_view(e: Execution, full: bool = False) -> dict[str, Any]:
         "status": e.status.value,
         "inputs": _values(e.inputs, limit),
         "outputs": _values(e.outputs, limit),
-        "error": None if e.error is None else f"{type(e.error).__name__}: {e.error}",
+        "error": None
+        if e.error is None
+        else _bounded(f"{type(e.error).__name__}: {_safe_str(e.error)}", limit),
         "traceback": e.traceback,
         "skip_reason": e.skip_reason,
         "branch_exit": e.branch_exit,

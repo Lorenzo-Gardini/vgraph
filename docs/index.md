@@ -3,6 +3,8 @@
 Compose small, typed Python functions into a graph, run it, and watch it execute
 in a local web UI with AWS Step Functions style colours.
 
+![vgraph running the ingest graph: nodes turn blue while running, then green, red or grey](assets/demo.gif)
+
 - **Almost no glue code.** Functions are wired by parameter name and type. There is
   no state dictionary and there are no condition strings.
 - **Mistakes are caught early.** Typos, missing inputs, unhandled branch values and

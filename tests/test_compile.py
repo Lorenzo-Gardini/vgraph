@@ -320,3 +320,59 @@ def test_feedback_producers_conflict(compile_yaml):
     )  # fmt: skip
     i = only(issues, "name_conflict")
     assert i.node == "gen" and "'a'" in i.message and "'b'" in i.message
+
+
+class XY(Enum):
+    X = "x"
+    Y = "y"
+
+
+@branch
+def b1() -> XY: ...
+
+
+@node(out="a_out")
+def make_a() -> int: ...
+
+
+@node(out="b_out")
+def make_b() -> int: ...
+
+
+@node
+def join_ab(a_out: int, b_out: int) -> None: ...
+
+
+@node
+def read_a(a_out: int) -> None: ...
+
+
+def test_parallel_join_is_not_missing_input(compile_yaml):
+    compiled, issues = compile_yaml(
+        g("src: {fn: solo, next: [a, b]}\na: {fn: make_a, next: [j]}\n"
+          "b: {fn: make_b, next: [j]}\nj: {fn: join_ab}"),
+        solo, make_a, make_b, join_ab,
+    )  # fmt: skip
+    assert issues == [] and compiled is not None
+    assert compiled.bindings["j"]["a_out"].producers == ("a",)
+    assert compiled.bindings["j"]["b_out"].producers == ("b",)
+
+
+def test_missing_input_when_other_arm_joins(compile_yaml):
+    _, issues = compile_yaml(
+        g("b1: {fn: b1, next: {X: a, Y: c}}\na: {fn: make_a, next: [j]}\n"
+          "c: {fn: solo, next: [j]}\nj: {fn: read_a}"),
+        b1, make_a, solo, read_a,
+    )  # fmt: skip
+    i = only(issues, "missing_input")
+    assert i.node == "j" and "'a_out'" in i.message and "'a'" in i.message
+
+
+def test_many_branches_fall_back_to_path_check(compile_yaml):
+    # 13 two-exit branches = 8192 combinations, above the enumeration cap.
+    chain = [f"s{i}: {{fn: b1, next: {{X: s{i + 1}, Y: s{i + 1}}}}}" for i in range(13)]
+    chain[-1] = "s12: {fn: b1, next: {X: a, Y: a}}"
+    compiled, issues = compile_yaml(
+        g("\n".join([*chain, "a: {fn: make_a, next: [j]}", "j: {fn: read_a}"])), b1, make_a, read_a
+    )
+    assert issues == [] and compiled is not None

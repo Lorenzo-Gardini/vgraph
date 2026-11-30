@@ -174,7 +174,7 @@ def slow_b(src: str) -> int:
 
 
 @node
-async def anode(slow_a: int = 0, slow_b: int = 0) -> int:  # defaults: compile flags a parallel join
+async def anode(slow_a: int, slow_b: int) -> int:
     await asyncio.sleep(0.01)
     return slow_a + slow_b
 

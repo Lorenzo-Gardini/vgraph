@@ -63,7 +63,12 @@ def coerce_inputs(cg: CompiledGraph, values: Mapping[str, Any]) -> dict[str, Any
 
 
 def parse_inputs(cg: CompiledGraph, text: str) -> dict[str, Any]:
-    data = yaml.load(text, Loader=yaml.BaseLoader)  # noqa: S506 - BaseLoader yields only str/list/dict
+    try:
+        data = yaml.load(text, Loader=yaml.BaseLoader)  # noqa: S506 - BaseLoader yields only str/list/dict
+    except yaml.MarkedYAMLError as e:
+        m = e.problem_mark
+        at = f" (line {m.line + 1}, column {m.column + 1})" if m else ""
+        raise InputError([f"inputs are not valid YAML: {e.problem or 'syntax error'}{at}"]) from e
     if data is None:
         data = {}
     if not isinstance(data, dict):

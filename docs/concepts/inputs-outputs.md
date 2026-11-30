@@ -20,7 +20,10 @@ async def by_format(path: Path) -> Fmt: ...            # reads "path"
   or `@node(out="clean_table")`. The validation error suggests this.
 - **Defaults.** If no upstream produces a parameter, its Python default is used.
 - **Graph inputs.** A parameter produced by no upstream and without a default is a
-  graph input, inferred automatically.
+  graph input, inferred automatically. A parameter produced by no upstream but with a
+  default becomes an optional graph input. If several nodes read the same optional
+  input with different defaults, all of them get the default of the first of those
+  nodes in the graph file.
 - **Graph outputs.** The outputs of terminal nodes (no `next`), keyed by node id:
   `result.outputs["merge"]["merge"]`.
 - **Types** are checked statically between producer and consumer, best effort

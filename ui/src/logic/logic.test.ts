@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { GraphFile } from "../api/types";
-import { backEdges, fromFlow, newNodeId, toFlow } from "./graphModel";
+import type { FunctionView } from "../api/types";
+import {
+  addEdge,
+  addNode,
+  backEdges,
+  fromFlow,
+  newNodeId,
+  pairs,
+  removeEdge,
+  removeNode,
+  toFlow,
+} from "./graphModel";
 import { layout } from "./layout";
 import { STATUS_COLOR } from "./status";
 
@@ -50,6 +61,44 @@ describe("logic", () => {
   it("finds the retry back edge", () => {
     expect(backEdges(retry)).toEqual(new Set(["check->download:RETRY"]));
     expect(backEdges(ingest).size).toBe(0);
+  });
+
+  it("closes a branch-first loop at the branch exit", () => {
+    const loop: GraphFile = {
+      vgraph: 1,
+      nodes: { a: { fn: "m:a", next: { X: "b" } }, b: { fn: "m:b", next: ["a"] } },
+    };
+    expect(backEdges(loop)).toEqual(new Set(["a->b:X"]));
+  });
+
+  it("dedupes repeated next targets", () => {
+    const dup: GraphFile = {
+      vgraph: 1,
+      nodes: { a: { fn: "m:a", next: ["b", "b"] }, b: { fn: "m:b", next: ["a", "a"] } },
+    };
+    expect(pairs(dup.nodes.a!)).toEqual([["b", ""]]);
+    const { edges } = toFlow(dup, {});
+    expect(edges.map((e) => e.id)).toEqual(["a->b:", "b->a:"]);
+    expect(backEdges(dup)).toEqual(new Set(["b->a:"]));
+  });
+
+  it("edits graphs without mutating the input", () => {
+    const fn = { ref: "flows.ingest:by_format", name: "by_format", kind: "branch" } as FunctionView;
+    const [g1, id] = addNode(ingest, fn);
+    expect(id).toBe("by_format_2");
+    expect(g1.nodes.by_format_2).toEqual({ fn: fn.ref, next: {} });
+    expect(ingest.nodes.by_format_2).toBeUndefined();
+    const g2 = addEdge(addEdge(g1, "by_format_2", "merge", "CSV"), "by_format_2", "parse_csv", "CSV");
+    expect(g2.nodes.by_format_2!.next).toEqual({ CSV: "parse_csv" });
+    expect(addEdge(ingest, "merge", "read_input", "").nodes.merge!.next).toEqual(["read_input"]);
+    expect(addEdge(ingest, "parse_csv", "merge", "").nodes.parse_csv!.next).toEqual(["merge"]);
+    expect(removeEdge(ingest, "by_format", "parse_csv", "CSV").nodes.by_format!.next).toEqual({
+      JSON: "parse_json",
+    });
+    const g3 = removeNode(ingest, "merge");
+    expect(Object.keys(g3.nodes)).not.toContain("merge");
+    expect(g3.nodes.parse_csv!.next).toEqual([]);
+    expect(ingest.nodes.parse_csv!.next).toEqual(["merge"]);
   });
 
   it("lays out top to bottom ignoring back edges", () => {

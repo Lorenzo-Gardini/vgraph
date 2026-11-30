@@ -1,7 +1,8 @@
 """Compile a graph file against a registry: input bindings plus every static check."""
 
+import math
 from dataclasses import dataclass
-from itertools import combinations
+from itertools import combinations, product
 from typing import Any
 
 from vgraph.model import GraphFile
@@ -49,6 +50,34 @@ def _cyclic_reach(topo: Topology, start: str) -> set[str]:
                 seen.add(e.dst)
                 todo.append(e.dst)
     return seen
+
+
+def _runs(topo: Topology, n: str, chosen: dict[str, str], memo: dict[str, bool]) -> bool:
+    """Whether ``n`` runs in a pass where each branch in ``chosen`` takes that exit."""
+    if n not in memo:
+        memo[n] = n in topo.entries or any(
+            (e.exit is None or chosen[e.src] == e.exit) and _runs(topo, e.src, chosen, memo)
+            for e in topo.preds(n)
+        )
+    return memo[n]
+
+
+def _bypassed(graph: GraphFile, topo: Topology, c: str, producers: list[str]) -> bool:
+    """Whether some choice of one exit per upstream branch runs ``c`` but none of ``producers``."""
+    ups = topo.ancestors(c)
+    branches = [n for n in topo.nodes if n in ups and isinstance(graph.nodes[n].next, dict)]
+    exits = [list(graph.nodes[n].next) for n in branches]
+    if math.prod(len(m) for m in exits) > 4096:
+        # shortcut: exhaustive branch enumeration capped at 4096 combinations,
+        # fall back to path check beyond that
+        return topo.reachable_avoiding(c, set(producers))
+    for picked in product(*exits):
+        chosen, memo = dict(zip(branches, picked, strict=True)), {}
+        if _runs(topo, c, chosen, memo) and not any(
+            _runs(topo, q, chosen, memo) for q in producers
+        ):
+            return True
+    return False
 
 
 def _structure(graph: GraphFile, registry: Registry, topo: Topology) -> list[Issue]:
@@ -169,12 +198,12 @@ def compile_graph(graph: GraphFile, registry: Registry) -> tuple[CompiledGraph |
                         )
                     )
             elif producers:
-                if not p.has_default and topo.reachable_avoiding(c, set(producers)):
+                if not p.has_default and _bypassed(graph, topo, c, producers):
                     issues.append(
                         Issue(
                             "missing_input",
-                            f"'{c}' needs '{x}' but some path reaches it without passing"
-                            f" through {', '.join(f"'{n}'" for n in producers)}",
+                            f"'{c}' needs '{x}' but some choice of branch exits runs it without"
+                            f" running {', '.join(f"'{n}'" for n in producers)}",
                             c,
                         )
                     )

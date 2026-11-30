@@ -4,6 +4,9 @@
 uv add vgraph        # or: pip install vgraph
 ```
 
+The examples below use paths relative to a checkout of the repository: run the commands
+from its root.
+
 Requires Python 3.12 or newer.
 
 ## 1. Write functions

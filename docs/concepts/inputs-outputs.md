@@ -33,6 +33,6 @@ async def by_format(path: Path) -> Fmt: ...            # reads "path"
 
 In the UI the run dialog takes YAML; from Python pass keyword arguments. The text is
 parsed with PyYAML's `BaseLoader` (everything is a string, so `no` stays `"no"`) and
-then coerced by pydantic from the declared types. `null` and `~` become `None` only
+then coerced by pydantic from the declared types. `null`, `Null`, `NULL` and `~` become `None` only
 for optional inputs. Malformed YAML is reported with line and column (HTTP 422 from
 the API).

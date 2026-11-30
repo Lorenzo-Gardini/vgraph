@@ -58,7 +58,8 @@ def create_app(target: str | Path, graphs_dir: Path) -> FastAPI:
         watcher = asyncio.create_task(watch(state, stop_watch))
         yield
         stop_watch.set()
-        await watcher
+        with suppress(Exception):  # a dead watcher must not skip run cleanup
+            await watcher
         for stop in state.running.values():
             stop.set()
         if state.running:

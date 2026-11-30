@@ -1,8 +1,10 @@
+import asyncio
 import sys
 
 from watchfiles import Change
 
 from vgraph.registry import discover
+from vgraph.server import watch as watch_mod
 from vgraph.server.state import AppState
 from vgraph.server.watch import handle_changes, watch_roots
 
@@ -14,11 +16,9 @@ def changes(*paths):
 
 
 def listen(state):
-    import asyncio
-
     q: asyncio.Queue = asyncio.Queue()
     state.subscribers.add(q)
-    return [q.get_nowait() for _ in iter(lambda: not q.empty(), False)] if False else q
+    return q
 
 
 def drain(q):
@@ -77,3 +77,23 @@ def test_sys_exit_at_import_is_an_issue(tmp_path, make_pkg):
     d = make_pkg("wp5", {"m.py": "import sys\nsys.exit(3)\n"})
     reg = discover(d)
     assert [i.module for i in reg.issues] == ["wp5.m"]
+
+
+async def test_watch_survives_a_failing_batch(tmp_path, make_pkg, monkeypatch):
+    d = make_pkg("wp6", {"m.py": FN.format(n="a")})
+    g = tmp_path / "g"
+    g.mkdir()
+    state = AppState(d, g)
+    q = listen(state)
+
+    async def fake_awatch(*_roots, stop_event):
+        yield changes(d / "m.py")
+        yield changes(g / "a.yaml")
+
+    def boom():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(watch_mod, "awatch", fake_awatch)
+    monkeypatch.setattr(state, "reload", boom)
+    await watch_mod.watch(state, asyncio.Event())
+    assert drain(q) == [{"type": "graph_changed", "name": "a"}]

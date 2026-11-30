@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import logging
 from collections.abc import Iterable
 from pathlib import Path
 
 from watchfiles import Change, awatch
 
 from vgraph.server.state import AppState
+
+log = logging.getLogger("vgraph")
 
 
 def handle_changes(state: AppState, changes: Iterable[tuple[Change, str]]) -> None:
@@ -39,4 +42,7 @@ async def watch(state: AppState, stop: asyncio.Event) -> None:
     if not roots:
         return
     async for changes in awatch(*roots, stop_event=stop):
-        handle_changes(state, changes)
+        try:
+            handle_changes(state, changes)
+        except Exception:
+            log.exception("vgraph: failed to handle file changes")

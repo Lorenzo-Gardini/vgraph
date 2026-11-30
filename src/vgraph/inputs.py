@@ -20,7 +20,7 @@ class InputError(ValueError):
         self.errors = errors
 
 
-def _type_name(hint: Any) -> str:
+def type_name(hint: Any) -> str:
     if isinstance(hint, type) and get_origin(hint) is None:
         return hint.__name__
     return re.sub(r"\b(?:\w+\.)+", "", str(hint))
@@ -33,7 +33,7 @@ def _dump(value: Any) -> str:
 def input_skeleton(cg: CompiledGraph) -> str:
     lines = []
     for name, p in cg.inputs.items():
-        t = _type_name(p.hint)
+        t = type_name(p.hint)
         lines.append(
             f"{name}:  # {t} (required)"
             if not p.has_default

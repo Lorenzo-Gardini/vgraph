@@ -148,7 +148,8 @@ def discover(target: str | Path) -> Registry:
         root, prefix = path.resolve(), ""
         if (root / "__init__.py").exists():  # a package dir: import it by name
             root, prefix = root.parent, root.name + "."
-        sys.path.insert(0, str(root))
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
         names = []
         for py in sorted(path.resolve().rglob("*.py")):
             rel = py.relative_to(path.resolve()).with_suffix("")
@@ -161,8 +162,10 @@ def discover(target: str | Path) -> Registry:
             names.insert(0, prefix.rstrip("."))
     else:
         top = _import(str(target), reg)
+        if top is None:  # already recorded as an issue
+            return reg
         names = [str(target)]
-        if top is not None and hasattr(top, "__path__"):
+        if hasattr(top, "__path__"):
             names += [
                 m.name
                 for m in pkgutil.walk_packages(

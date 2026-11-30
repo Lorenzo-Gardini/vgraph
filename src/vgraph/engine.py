@@ -77,6 +77,9 @@ class RunResult:
     executions: dict[str, list[Execution]]
 
 
+_MISSING = object()
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -112,6 +115,7 @@ class _Run:
             tuple[str, tuple[str, ...]]
         ] = []  # back edges waiting for in-flight nodes
         self.seq = 0
+        self.foreign_failure = False  # a node skipped for a failure it could not legally handle
 
     def emit(self, event: Event) -> None:
         if self.on_event is not None:
@@ -127,14 +131,17 @@ class _Run:
     # --- inputs ---------------------------------------------------------------------------
 
     def resolve(self, b: Binding) -> tuple[Any, Execution | None]:
-        """Value for a binding and the execution it comes from (None: graph input / default)."""
+        """Value for a binding and the execution it comes from (None: graph input / default).
+
+        The value is ``_MISSING`` when nothing produced it and there is no default.
+        """
         found = [self.finished[p] for p in b.producers + b.feedback if p in self.finished]
         if found:
             ex = max(found, key=lambda f: f[0])[1]
             return (ex.error if ex.status == Status.FAILED else ex.outputs[b.param]), ex
         if b.graph_input and b.param in self.inputs:
             return self.inputs[b.param], None
-        return b.default, None
+        return (b.default if b.has_default else _MISSING), None
 
     # --- join rule, R1-R3 -------------------------------------------------------------------
 
@@ -163,18 +170,35 @@ class _Run:
         spec = self.cg.specs[n]
         accepts = {p.name: p.accepts for p in spec.params}
         resolved = {x: self.resolve(b) for x, b in self.cg.bindings[n].items()}
-        handles: list[int] = []
-        for p, s in states.items():
-            if s and s[0] == Status.FAILED:
-                failed = self.current[p]
-                reads = [x for x, (_, src) in resolved.items() if src is failed]
-                if not reads or not all(isinstance(resolved[x][0], accepts[x]) for x in reads):
-                    self.record(
-                        n, Status.SKIPPED, skip_reason=f"upstream failed: {p}", ended_at=_now()
-                    )
-                    return True
-                handles.append(id(failed))
-        self.handled.update(handles)
+        sources = [src for _, src in resolved.values()]
+        # R2: a failed direct predecessor must be read; R3: only its current failure, if accepted.
+        unread = [
+            p
+            for p, s in states.items()
+            if s and s[0] == Status.FAILED and not any(src is self.current[p] for src in sources)
+        ]
+        rejected = [
+            src
+            for x, (v, src) in resolved.items()
+            if src is not None and src.status == Status.FAILED and not isinstance(v, accepts[x])
+        ]
+        foreign = [  # a failure from a non-predecessor or an earlier pass: never handleable here
+            src
+            for src in sources
+            if src is not None
+            and src.status == Status.FAILED
+            and not (src.node in preds and src is self.current[src.node])
+        ]
+        self.foreign_failure |= bool(foreign)
+        if unhandled := unread + [src.node for src in foreign + rejected]:
+            reason = f"upstream failed: {unhandled[0]}"
+            self.record(n, Status.SKIPPED, skip_reason=reason, ended_at=_now())
+            return True
+        if missing := [x for x, (v, _) in resolved.items() if v is _MISSING]:
+            reason = f"missing input: {missing[0]}"
+            self.record(n, Status.SKIPPED, skip_reason=reason, ended_at=_now())
+            return True
+        self.handled.update(id(src) for src in sources if src and src.status == Status.FAILED)
         ex = self.record(
             n, Status.RUNNING, inputs={x: v for x, (v, _) in resolved.items()}, started_at=_now()
         )
@@ -187,15 +211,17 @@ class _Run:
         spec = self.cg.specs[ex.node]
         if error is not None and not isinstance(error, Exception):
             raise error
-        if error is None and spec.enum is not None and not isinstance(value, spec.enum):
-            error = TypeError(f"{ex.node} returned {value!r}, expected {spec.enum.__name__}")
         ex.ended_at = _now()
         if error is None:
-            ex.status = Status.OK
-            ex.outputs = extract_outputs(spec.return_hint, spec.outputs, value)
-            if spec.enum is not None:
-                ex.branch_exit = value.name
-        else:
+            try:
+                if spec.enum is not None and not isinstance(value, spec.enum):
+                    raise TypeError(f"{ex.node} returned {value!r}, expected {spec.enum.__name__}")
+                ex.outputs = extract_outputs(spec.return_hint, spec.outputs, value)
+                ex.status = Status.OK
+                ex.branch_exit = value.name if spec.enum is not None else None
+            except Exception as e:  # noqa: BLE001 - a bad return value fails this node only
+                error = e
+        if error is not None:
             ex.status = Status.FAILED
             ex.error = error
             ex.traceback = "".join(traceback.format_exception(error))
@@ -209,7 +235,6 @@ class _Run:
             loop = self.topo.reachable(target) | {target}
             reset = tuple(m for m in self.topo.nodes if m in loop)
             self.passes.append((target, reset))
-            self.emit(PassEvent(self.run_id, target, reset))
 
     def blocked(self) -> set[str]:
         return {m for _, reset in self.passes for m in reset}
@@ -218,9 +243,10 @@ class _Run:
         running = {ex.node for ex in self.tasks.values()}
         if not self.passes or running & set(self.passes[0][1]):
             return False
-        _, reset = self.passes.pop(0)
+        target, reset = self.passes.pop(0)
         for m in reset:
             self.current[m] = None
+        self.emit(PassEvent(self.run_id, target, reset))
         return True
 
     # --- scheduler ----------------------------------------------------------------------
@@ -236,6 +262,8 @@ class _Run:
                     progress = self.start_passes()
                     blocked = self.blocked()
                     for n in self.topo.nodes:
+                        if self.stop.is_set():  # may be set by an on_event callback mid-sweep
+                            break
                         if self.current[n] is None and n not in blocked and self.decide(n):
                             progress = True
                 if not self.tasks:
@@ -256,7 +284,7 @@ class _Run:
     def result(self) -> RunResult:
         if self.stop.is_set():
             status = RunStatus.STOPPED
-        elif any(
+        elif self.foreign_failure or any(
             ex.status == Status.FAILED and id(ex) not in self.handled
             for exs in self.executions.values()
             for ex in exs

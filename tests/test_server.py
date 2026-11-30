@@ -258,6 +258,26 @@ def test_reload_picks_up_helper_modules(graphs, make_pkg):
         assert c.app.state.vgraph.registry.functions["steps:f"].fn() == "two!"  # type: ignore[attr-defined]
 
 
+@pytest.mark.parametrize("venv", [".venv", "venv"])
+def test_reload_keeps_third_party_modules_in_a_venv_under_the_target(
+    graphs, make_pkg, monkeypatch, venv
+):
+    step = (
+        "import vg_third_party\nfrom vgraph import node\n\n@node\ndef f() -> int:\n    return 1\n"
+    )
+    d = make_pkg("proj", {"steps.py": step}, package=False)
+    site = d / venv / "lib" / "python3.12" / "site-packages"
+    site.mkdir(parents=True)
+    (site / "vg_third_party.py").write_text("")
+    monkeypatch.syspath_prepend(str(site))
+    with TestClient(create_app(d, graphs), base_url=LOCAL) as c:
+        third = sys.modules["vg_third_party"]
+        assert c.get("/api/functions").json()["errors"] == []
+        reload(c)
+        assert sys.modules["vg_third_party"] is third
+        assert list(c.app.state.vgraph.registry.functions) == ["steps:f"]  # type: ignore[attr-defined]
+
+
 def test_reload_with_errors_keeps_functions(graphs, make_pkg):
     pkg = make_pkg(
         "bp", {"m.py": "from vgraph import node\n\n@node\ndef f() -> int:\n    return 1\n"}

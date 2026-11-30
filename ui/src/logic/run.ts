@@ -25,6 +25,12 @@ export function fromSnapshot(s: RunSnapshot): RunView {
   return { runId: s.run_id, graph: s.graph, status: s.status, startedAt: s.started_at, executions: s.executions, current };
 }
 
+/** Buffers an event of a run not on display: the newest `perRun` events of the newest `runs` runs. */
+export function bufferEarly(buf: Map<string, ServerEvent[]>, runId: string, ev: ServerEvent, runs: number, perRun: number) {
+  buf.set(runId, [...(buf.get(runId) ?? []), ev].slice(-perRun));
+  if (buf.size > runs) buf.delete(buf.keys().next().value!);
+}
+
 /** Inserts or replaces by number; a finished execution is never replaced by an older running one. */
 function upsert(list: ExecutionView[], ex: ExecutionView): ExecutionView[] {
   const old = list.find((e) => e.number === ex.number);

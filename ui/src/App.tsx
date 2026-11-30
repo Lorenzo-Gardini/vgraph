@@ -26,15 +26,21 @@ export default function App() {
   const [dialog, setDialog] = useState(false);
   const rf = useRef<ReactFlowInstance<NodeBoxNode, Edge>>();
 
-  const { onEvent: docEvent } = doc;
-  const { onEvent: runEvent } = runs;
+  const { onEvent: docEvent, resync: docResync } = doc;
+  const { onEvent: runEvent, resync: runResync } = runs;
   useEffect(
     () =>
-      connectEvents((ev) => {
-        docEvent(ev);
-        runEvent(ev);
-      }),
-    [docEvent, runEvent],
+      connectEvents(
+        (ev) => {
+          docEvent(ev);
+          runEvent(ev);
+        },
+        () => {
+          docResync();
+          runResync();
+        },
+      ),
+    [docEvent, runEvent, docResync, runResync],
   );
   useEffect(() => setSelection(null), [name]);
 

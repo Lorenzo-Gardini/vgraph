@@ -172,7 +172,9 @@ def compile_graph(graph: GraphFile, registry: Registry) -> tuple[CompiledGraph |
         for p in spec.params:
             x = p.name
             producers = producing(x, topo.ancestors(c))
-            feedback = [f for f in producing(x, topo.reachable(c)) if c in _cyclic_reach(topo, f)]
+            # c itself counts: in a loop a node can read its own output from the previous pass
+            reach = topo.reachable(c) | {c}
+            feedback = [f for f in producing(x, reach) if c in _cyclic_reach(topo, f)]
             if producers and feedback:
                 issues.append(
                     Issue(

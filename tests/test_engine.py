@@ -455,6 +455,40 @@ nodes:
     assert result.outputs == {"finish": {"finish": "fix 1!"}}
 
 
+async def test_self_feedback_loop(compile_yaml):
+    @node
+    def start() -> str:
+        return "url"
+
+    @node(out="attempt")
+    def attempt(start: str, attempt: int = 0) -> int:
+        return attempt + 1
+
+    class Again(Enum):
+        RETRY = 1
+        DONE = 2
+
+    @branch
+    def check(attempt: int) -> Again:
+        return Again.DONE if attempt >= 3 else Again.RETRY
+
+    @node
+    def done(start: str, attempt: int) -> str:
+        return f"{start} {attempt}"
+
+    text = """
+vgraph: 1
+nodes:
+  start: {fn: start, next: [attempt]}
+  attempt: {fn: attempt, next: [check]}
+  check: {fn: check, next: {RETRY: attempt, DONE: done}}
+  done: {fn: done}
+"""
+    result = await asyncio.wait_for(run(compile_yaml, text, start, attempt, check, done), 5)
+    assert [e.inputs["attempt"] for e in result.executions["attempt"]] == [0, 1, 2]
+    assert result.outputs["done"] == {"done": "url 3"}
+
+
 # --- stop ----------------------------------------------------------------------------------
 
 

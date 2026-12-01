@@ -35,6 +35,14 @@ async def evaluate(download: int) -> str:
 
 Without a default this is a validation error.
 
+A node in a loop can also read its own output from the previous pass, for example a counter:
+
+```python
+@node(out="attempt")
+def attempt(attempt: int = 0) -> int:
+    return attempt + 1
+```
+
 ## Passes and executions
 
 Taking a back edge to `T` waits for in-flight nodes reachable from `T`, resets them to

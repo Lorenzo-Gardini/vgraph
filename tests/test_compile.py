@@ -236,6 +236,35 @@ def test_feedback_needs_default(compile_yaml):
     assert i.node == "gen" and "'feedback'" in i.message and "'validate'" in i.message
 
 
+@node(out="attempt")
+def attempt(attempt: int = 0) -> int: ...
+
+
+@branch
+def again(attempt: int) -> Verdict: ...
+
+
+def test_self_feedback(compile_yaml):
+    text = """
+attempt: {fn: attempt, next: [again]}
+again: {fn: again, next: {RETRY: attempt, OK: done}}
+done: {fn: solo}
+"""
+    compiled, issues = compile_yaml(g(text), attempt, again, solo)
+    assert issues == []
+    assert compiled is not None
+    b = compiled.bindings["attempt"]["attempt"]
+    assert b.feedback == ("attempt",) and b.producers == () and not b.graph_input
+    assert compiled.inputs == {}
+
+
+def test_self_output_outside_a_loop_is_a_graph_input(compile_yaml):
+    compiled, issues = compile_yaml(g("attempt: {fn: attempt}"), attempt)
+    assert issues == []
+    assert compiled is not None
+    assert compiled.bindings["attempt"]["attempt"].graph_input
+
+
 @node
 def count(table: int) -> int: ...
 
